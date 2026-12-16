@@ -38,6 +38,20 @@ export async function extractApksEntries(apksPath: string, entries: Iterable<str
 }
 
 /**
+ * Checks whether a .apks archive has the given entry, without extracting anything.
+ *
+ * @param entryName - The entry path inside the archive, with `/` as the separator
+ */
+export async function hasApksEntry(apksPath: string, entryName: string): Promise<boolean> {
+  let found = false;
+  await zip.readEntries(apksPath, ({entry}) => {
+    found = entry.fileName === entryName;
+    return !found;
+  });
+  return found;
+}
+
+/**
  * Reads and parses the table of contents (`toc.pb` or `toc.json`) of an .apks archive
  * or of an unpacked .apks directory, as bundletool does.
  *

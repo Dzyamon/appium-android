@@ -6,7 +6,7 @@ import {LRUCache} from 'lru-cache';
 import {exec} from 'teen_process';
 
 import type {ADB} from '../adb.js';
-import {extractApksEntries, isDirectory, readToc} from '../apks/archive.js';
+import {extractApksEntries, hasApksEntry, isDirectory, readToc} from '../apks/archive.js';
 import {deviceSpecToJson, probeDeviceSpec} from '../apks/device-spec.js';
 import type {DeviceSpec} from '../apks/proto/devices_pb.js';
 import {selectApks} from '../apks/select.js';
@@ -320,29 +320,40 @@ async function extractFromApks(apks: string, dstPath: string | string[]): Promis
     // as caching keys
     const apksHash = await fs.hash(apks);
     log.debug(`Calculated '${apks}' hash: ${apksHash}`);
+    const notFoundError = () =>
+      new Error(
+        `${normalizedDstPath.join(path.sep)} cannot be found in '${apks}' bundle. ` +
+          `Does the archive contain a valid application bundle?`,
+      );
 
-    if (APKS_CACHE.has(apksHash)) {
-      const cachedRoot = APKS_CACHE.get(apksHash);
-      if (cachedRoot) {
-        const resultPath = path.resolve(cachedRoot, ...normalizedDstPath);
-        if (await fs.exists(resultPath)) {
-          return resultPath;
-        }
+    const cachedRoot = APKS_CACHE.get(apksHash);
+    if (cachedRoot) {
+      const resultPath = path.resolve(cachedRoot, ...normalizedDstPath);
+      if (await fs.exists(resultPath)) {
+        return resultPath;
       }
+      if (!(await hasApksEntry(apks, normalizedDstPath.join('/')))) {
+        throw notFoundError();
+      }
+      // The archive has the file, so the cached copy has been damaged since it was unpacked
       APKS_CACHE.delete(apksHash);
     }
 
     const tmpRoot = await tempDir.openDir();
     log.debug(`Unpacking application bundle at '${apks}' to '${tmpRoot}'`);
-    await unzipFile(apks, tmpRoot);
+    try {
+      await unzipFile(apks, tmpRoot);
+    } catch (e) {
+      await fs.rimraf(tmpRoot);
+      throw e;
+    }
+    // Cache the unpacked bundle even if the requested file is missing:
+    // the caller may ask for another file of the same bundle next
+    APKS_CACHE.set(apksHash, tmpRoot);
     const resultPath = path.resolve(tmpRoot, ...normalizedDstPath);
     if (!(await fs.exists(resultPath))) {
-      throw new Error(
-        `${normalizedDstPath.join(path.sep)} cannot be found in '${apks}' bundle. ` +
-          `Does the archive contain a valid application bundle?`,
-      );
+      throw notFoundError();
     }
-    APKS_CACHE.set(apksHash, tmpRoot);
     return resultPath;
   });
 }
