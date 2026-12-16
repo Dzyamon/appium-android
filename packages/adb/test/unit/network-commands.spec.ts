@@ -64,4 +64,34 @@ describe('network commands', function () {
       await assert.rejects(adb.listPorts(), /Cannot parse the header row of \/proc\/net\/tcp/);
     });
   });
+
+  for (const [method, subcommand] of [
+    ['getForwardList', 'forward'],
+    ['getReverseList', 'reverse'],
+  ] as const) {
+    describe(method, function () {
+      for (const [name, eol] of [
+        ['LF', '\n'],
+        ['CRLF', '\r\n'],
+      ]) {
+        it(`returns one entry per line of ${name}-terminated output`, async function () {
+          const adb = new ADB();
+          const adbExec = sinon
+            .stub(adb, 'adbExec')
+            .resolves(['emulator-5554 tcp:8200 tcp:6790', 'emulator-5554 tcp:8201 tcp:6791', ''].join(eol));
+          assert.deepStrictEqual(await adb[method](), [
+            'emulator-5554 tcp:8200 tcp:6790',
+            'emulator-5554 tcp:8201 tcp:6791',
+          ]);
+          sinon.assert.calledOnceWithExactly(adbExec, [subcommand, '--list']);
+        });
+      }
+
+      it('returns an empty list if nothing is forwarded', async function () {
+        const adb = new ADB();
+        sinon.stub(adb, 'adbExec').resolves('');
+        assert.deepStrictEqual(await adb[method](), []);
+      });
+    });
+  }
 });

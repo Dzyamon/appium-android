@@ -1,5 +1,3 @@
-import {EOL} from 'node:os';
-
 import type {ADB} from '../adb.js';
 import {log} from '../logger.js';
 import type {PortFamily, PortInfo} from './types.js';
@@ -13,7 +11,7 @@ import type {PortFamily, PortInfo} from './types.js';
 export async function getForwardList(this: ADB): Promise<string[]> {
   log.debug(`List forwarding ports`);
   const connections = await this.adbExec(['forward', '--list']);
-  return connections.split(EOL).filter((line) => Boolean(line.trim()));
+  return connections.split(/\r?\n/).filter((line) => Boolean(line.trim()));
 }
 
 /**
@@ -48,7 +46,7 @@ export async function removePortForward(this: ADB, systemPort: string | number):
 export async function getReverseList(this: ADB): Promise<string[]> {
   log.debug(`List reverse forwarding ports`);
   const connections = await this.adbExec(['reverse', '--list']);
-  return connections.split(EOL).filter((line) => Boolean(line.trim()));
+  return connections.split(/\r?\n/).filter((line) => Boolean(line.trim()));
 }
 
 /**

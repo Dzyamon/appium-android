@@ -429,5 +429,12 @@ describe('App Management', function () {
         'com.example.three',
       ]);
     });
+    it('should split CRLF-terminated output', async function () {
+      sandbox
+        .stub(driver.adb, 'shell')
+        .withArgs(['pm', 'list', 'packages', '-3'])
+        .resolves('package:com.example.one\r\npackage:com.example.two\r\n');
+      assert.deepStrictEqual(await driver.getThirdPartyPackages(), ['com.example.one', 'com.example.two']);
+    });
   });
 });

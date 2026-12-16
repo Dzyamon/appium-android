@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import os from 'node:os';
 import {describe, it, before, beforeEach, afterEach} from 'node:test';
 
 import {ADB} from 'appium-adb';
@@ -38,14 +37,24 @@ describe('commands - logging', function () {
       assert.strictEqual(getLogcatLogsStub.called, true);
       getLogcatLogsStub.restore();
     });
-    it('should get bugreport logs', async function () {
-      const bugreportStub = sinon.stub(driver.adb, 'bugreport').returns(Promise.resolve(`line1${os.EOL}line2`));
-      const [record1, record2] = await driver.getLog('bugreport');
-      assert.strictEqual(record1.message, 'line1');
-      assert.strictEqual(record2.message, 'line2');
-      assert.strictEqual(bugreportStub.called, true);
-      bugreportStub.restore();
-    });
+    for (const [name, eol] of [
+      ['LF', '\n'],
+      ['CRLF', '\r\n'],
+    ]) {
+      it(`should get bugreport logs with ${name} line endings`, async function () {
+        const bugreportStub = sinon.stub(driver.adb, 'bugreport').resolves(`line1${eol}line2`);
+        try {
+          const records: LogEntry[] = await driver.getLog('bugreport');
+          assert.deepStrictEqual(
+            records.map(({message}) => message),
+            ['line1', 'line2'],
+          );
+          assert.strictEqual(bugreportStub.called, true);
+        } finally {
+          bugreportStub.restore();
+        }
+      });
+    }
   });
   describe('assignBiDiLogListener', function () {
     let bidiDriver: AndroidDriver;

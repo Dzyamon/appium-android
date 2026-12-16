@@ -1,5 +1,4 @@
 import type {EventEmitter} from 'node:events';
-import os from 'node:os';
 
 import {util} from '@appium/support';
 import type {AppiumServer, WSServer} from '@appium/types';
@@ -42,7 +41,7 @@ export const supportedLogTypes = {
     getter: async (self: AndroidDriver) => {
       const output = await (self.adb as ADB).bugreport();
       const timestamp = Date.now();
-      return output.split(os.EOL).map((x) => toLogRecord(timestamp, x));
+      return output.split(/\r?\n/).map((x) => toLogRecord(timestamp, x));
     },
   },
   server: {

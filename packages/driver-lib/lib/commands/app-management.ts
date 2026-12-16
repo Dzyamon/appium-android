@@ -1,5 +1,3 @@
-import {EOL} from 'node:os';
-
 import {util} from '@appium/support';
 import type {UninstallOptions, InstallOptions, StartAppOptions, ListInstalledPackagesOptions} from 'appium-adb';
 import {waitForCondition, longSleep} from 'asyncbox';
@@ -658,7 +656,7 @@ export async function getThirdPartyPackages(this: AndroidDriver, filterPackages:
     const appPackagesArray = packagesString
       .trim()
       .replace(/package:/g, '')
-      .split(EOL)
+      .split(/\r?\n/)
       .filter(Boolean);
     this.log.debug(`'${appPackagesArray.join(', ')}' filtered with '${filterPackages.join(', ')}'`);
     return appPackagesArray.filter((pkg) => !filterPackagesSet.has(pkg));
