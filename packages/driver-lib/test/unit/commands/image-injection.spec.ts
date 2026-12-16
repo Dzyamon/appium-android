@@ -88,7 +88,6 @@ describe('image injection', function () {
       assert.strictEqual(writeStub.callCount, 1);
       assert.strictEqual(writeStub.firstCall.args[0], configPath);
       const written = String(writeStub.firstCall.args[1]);
-      // Current update branch indents size/position/rotation with 4 spaces (see #242).
       const expected = [
         'poster wall',
         'size 2 2',
@@ -97,17 +96,16 @@ describe('image injection', function () {
         'default poster.png',
         '',
         'poster table',
-        '    size 2.5 1',
-        '    position 0 0 -1.5',
-        '    rotation 0 0 0',
-        '    ',
+        'size 2.5 1',
+        'position 0 0 -1.5',
+        'rotation 0 0 0',
+        '',
       ].join('\n');
       assert.strictEqual(written, expected);
       assert.strictEqual(writeStub.firstCall.args[2], 'utf-8');
     });
 
-    // Tracked in #242: update branch indents size/position/rotation with 4 spaces.
-    it('does not rewrite when fed its own updated config', {todo: true}, async function () {
+    it('does not rewrite when fed its own updated config', async function () {
       driver.opts = {
         injectedImageProperties: {
           size: {scaleX: 2.5},
@@ -158,6 +156,26 @@ describe('image injection', function () {
       ].join('\n');
       assert.strictEqual(written, expectedDefault);
       assert.strictEqual(writeStub.firstCall.args[2], 'utf-8');
+    });
+
+    it('writes the given properties when the config file does not exist yet', async function () {
+      driver.opts = {
+        injectedImageProperties: {
+          size: {scaleX: 2, scaleY: 3},
+          position: {x: 1, y: 2, z: -3},
+          rotation: {x: 10, y: 20, z: 30},
+        },
+      } as any;
+      const configPath = path.resolve('/sdk', 'emulator', 'resources', 'Toren1BD.posters');
+      sandbox.stub(support.fs, 'exists').withArgs(configPath).resolves(false);
+      const writeStub = sandbox.stub(support.fs, 'writeFile').resolves();
+
+      const result = await prepareEmulatorForImageInjection.call(driver, '/sdk');
+
+      assert.strictEqual(result, true);
+      assert.strictEqual(writeStub.callCount, 1);
+      const written = String(writeStub.firstCall.args[1]);
+      assert.ok(written.endsWith('\nposter table\nsize 2 3\nposition 1 2 -3\nrotation 10 20 30\n'));
     });
   });
 

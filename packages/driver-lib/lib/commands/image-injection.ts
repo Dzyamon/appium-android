@@ -24,11 +24,6 @@ rotation 0 -150 0
 default poster.png
 
 poster table`;
-const DEFAULT_CONFIG_PAYLOAD = `${DEFAULT_CONFIG_PAYLOAD_PREFIX}
-size 1 1
-position 0 0 -1.5
-rotation 0 0 0
-`;
 const PNG_MAGIC = '89504e47';
 const PNG_MAGIC_LENGTH = 4;
 
@@ -58,15 +53,8 @@ export async function prepareEmulatorForImageInjection(this: AndroidDriver, sdkR
       this.log.info(`The image injection config at '${configPath}' is already up to date. Doing nothing`);
       return false;
     }
-    const updatedPayload = `${DEFAULT_CONFIG_PAYLOAD_PREFIX}
-    ${size}
-    ${position}
-    ${rotation}
-    `;
-    await fs.writeFile(configPath, updatedPayload, 'utf-8');
-  } else {
-    await fs.writeFile(configPath, DEFAULT_CONFIG_PAYLOAD, 'utf-8');
   }
+  await fs.writeFile(configPath, `${DEFAULT_CONFIG_PAYLOAD_PREFIX}\n${strProps}\n`, 'utf-8');
   this.log.info(
     `The image injection config at '${configPath}' has been successfully updated with ` +
       `${size}, ${position}, ${rotation}. ` +
