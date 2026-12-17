@@ -15,6 +15,23 @@ import {AndroidDriver} from '../../../lib/driver.js';
 import {importFresh, mockModule} from '../mock-module-helper.js';
 
 const IMAGE_INJECTION_PATH = '../../../lib/commands/image-injection.js';
+const CONFIG_PATH = path.resolve('/sdk', 'emulator', 'resources', 'Toren1BD.posters');
+
+function expectedPayload(size: string, position: string, rotation: string): string {
+  return [
+    'poster wall',
+    'size 2 2',
+    'position -0.807 0.320 5.316',
+    'rotation 0 -150 0',
+    'default poster.png',
+    '',
+    'poster table',
+    `size ${size}`,
+    `position ${position}`,
+    `rotation ${rotation}`,
+    '',
+  ].join('\n');
+}
 
 const {default: _supportDefault, ...supportNamedExports} = support;
 
@@ -62,7 +79,7 @@ describe('image injection', function () {
       sandbox
         .stub(support.fs, 'readFile')
         .withArgs(configPath, 'utf8')
-        .resolves('poster table\nsize 2 3\nposition 1 2 -3\nrotation 10 20 30\n');
+        .resolves(expectedPayload('2 3', '1 2 -3', '10 20 30'));
       const writeStub = sandbox.stub(support.fs, 'writeFile');
 
       const result = await prepareEmulatorForImageInjection.call(driver, '/sdk');
@@ -174,9 +191,103 @@ describe('image injection', function () {
 
       assert.strictEqual(result, true);
       assert.strictEqual(writeStub.callCount, 1);
-      const written = String(writeStub.firstCall.args[1]);
-      assert.ok(written.endsWith('\nposter table\nsize 2 3\nposition 1 2 -3\nrotation 10 20 30\n'));
+      assert.strictEqual(writeStub.firstCall.args[0], configPath);
+      assert.strictEqual(String(writeStub.firstCall.args[1]), expectedPayload('2 3', '1 2 -3', '10 20 30'));
+      assert.strictEqual(writeStub.firstCall.args[2], 'utf-8');
     });
+
+    for (const [title, existing] of [
+      [
+        'the indented format written by older versions',
+        [
+          'poster wall',
+          'size 2 2',
+          'position -0.807 0.320 5.316',
+          'rotation 0 -150 0',
+          'default poster.png',
+          '',
+          'poster table',
+          '    size 2 3',
+          '    position 1 2 -3',
+          '    rotation 10 20 30',
+          '    ',
+        ].join('\n'),
+      ],
+      ['a longer rotation value', expectedPayload('2 3', '1 2 -3', '10 20 30.5')],
+      ['a longer size value', expectedPayload('2 3.5', '1 2 -3', '10 20 30')],
+      [
+        'the requested values in the wall section only',
+        [
+          'poster wall',
+          'size 2 3',
+          'position 1 2 -3',
+          'rotation 10 20 30',
+          'default poster.png',
+          '',
+          'poster table',
+          'size 1 1',
+          'position 0 0 -1.5',
+          'rotation 0 0 0',
+          '',
+        ].join('\n'),
+      ],
+    ] as const) {
+      it(`rewrites an existing config that has ${title}`, async function () {
+        driver.opts = {
+          injectedImageProperties: {
+            size: {scaleX: 2, scaleY: 3},
+            position: {x: 1, y: 2, z: -3},
+            rotation: {x: 10, y: 20, z: 30},
+          },
+        } as any;
+        sandbox.stub(support.fs, 'exists').withArgs(CONFIG_PATH).resolves(true);
+        sandbox.stub(support.fs, 'readFile').withArgs(CONFIG_PATH, 'utf8').resolves(existing);
+        const writeStub = sandbox.stub(support.fs, 'writeFile').resolves();
+
+        const result = await prepareEmulatorForImageInjection.call(driver, '/sdk');
+
+        assert.strictEqual(result, true);
+        assert.strictEqual(writeStub.callCount, 1);
+        assert.strictEqual(String(writeStub.firstCall.args[1]), expectedPayload('2 3', '1 2 -3', '10 20 30'));
+      });
+    }
+
+    for (const [title, props, expectedMessage] of [
+      ['NaN', {size: {scaleX: NaN}}, `'injectedImageProperties.size.scaleX' value must be a finite number. NaN`],
+      [
+        'Infinity',
+        {position: {z: Infinity}},
+        `'injectedImageProperties.position.z' value must be a finite number. Infinity`,
+      ],
+      [
+        'a non-numeric string',
+        {size: {scaleY: '1.5m'}},
+        `'injectedImageProperties.size.scaleY' value must be a finite number. "1.5m"`,
+      ],
+      [
+        'a numeric string',
+        {rotation: {x: '10'}},
+        `'injectedImageProperties.rotation.x' value must be a finite number. "10"`,
+      ],
+      [
+        'a string with a line break',
+        {rotation: {z: '0\ndefault evil.png'}},
+        `'injectedImageProperties.rotation.z' value must be a finite number. "0\\ndefault evil.png"`,
+      ],
+    ] as const) {
+      it(`rejects ${title} in injectedImageProperties with InvalidArgumentError`, async function () {
+        driver.opts = {injectedImageProperties: props} as any;
+        const existsStub = sandbox.stub(support.fs, 'exists').resolves(false);
+        const writeStub = sandbox.stub(support.fs, 'writeFile').resolves();
+
+        await assert.rejects(
+          prepareEmulatorForImageInjection.call(driver, '/sdk'),
+          (err: unknown) => err instanceof errors.InvalidArgumentError && err.message.includes(expectedMessage),
+        );
+        assert.strictEqual(existsStub.called, false);
+        assert.strictEqual(writeStub.called, false);
+      });
+    }
   });
 
   describe('mobileInjectEmulatorCameraImage', function () {

@@ -42,19 +42,22 @@ export async function prepareEmulatorForImageInjection(this: AndroidDriver, sdkR
     return false;
   }
 
-  const size = `size ${props.size?.scaleX ?? 1} ${props.size?.scaleY ?? 1}`;
-  const position = `position ${props.position?.x ?? 0} ${props.position?.y ?? 0} ${props.position?.z ?? -1.5}`;
-  const rotation = `rotation ${props.rotation?.x ?? 0} ${props.rotation?.y ?? 0} ${props.rotation?.z ?? 0}`;
-  const strProps = `${size}\n${position}\n${rotation}`;
+  const size = `size ${toPosterValue(props, 'size', 'scaleX', 1)} ${toPosterValue(props, 'size', 'scaleY', 1)}`;
+  const position =
+    `position ${toPosterValue(props, 'position', 'x', 0)} ${toPosterValue(props, 'position', 'y', 0)} ` +
+    `${toPosterValue(props, 'position', 'z', -1.5)}`;
+  const rotation =
+    `rotation ${toPosterValue(props, 'rotation', 'x', 0)} ${toPosterValue(props, 'rotation', 'y', 0)} ` +
+    `${toPosterValue(props, 'rotation', 'z', 0)}`;
+  const payload = `${DEFAULT_CONFIG_PAYLOAD_PREFIX}\n${size}\n${position}\n${rotation}\n`;
   const configPath = path.resolve(sdkRoot, ...EMULATOR_RESOURCES_ROOT, CONFIG_NAME);
-  if (await fs.exists(configPath)) {
-    const configPayload = await fs.readFile(configPath, 'utf8');
-    if (configPayload.includes(strProps)) {
-      this.log.info(`The image injection config at '${configPath}' is already up to date. Doing nothing`);
-      return false;
-    }
+  // Only the exact payload counts as up to date. A partial match could hide a different value,
+  // e.g. 'rotation 0 0 0' is a prefix of 'rotation 0 0 0.5'.
+  if ((await fs.exists(configPath)) && (await fs.readFile(configPath, 'utf8')) === payload) {
+    this.log.info(`The image injection config at '${configPath}' is already up to date. Doing nothing`);
+    return false;
   }
-  await fs.writeFile(configPath, `${DEFAULT_CONFIG_PAYLOAD_PREFIX}\n${strProps}\n`, 'utf-8');
+  await fs.writeFile(configPath, payload, 'utf-8');
   this.log.info(
     `The image injection config at '${configPath}' has been successfully updated with ` +
       `${size}, ${position}, ${rotation}. ` +
@@ -104,6 +107,24 @@ export async function mobileInjectEmulatorCameraImage(this: AndroidDriver, paylo
 }
 
 // #region Internal helpers
+
+/**
+ * The emulator ignores the whole posters file if any value in it is not a number,
+ * so invalid values are rejected before anything is written.
+ */
+function toPosterValue(props: object, group: string, key: string, defaultValue: number): number {
+  const value: unknown = (props as Record<string, Record<string, unknown> | undefined>)[group]?.[key];
+  if (value === undefined || value === null) {
+    return defaultValue;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new errors.InvalidArgumentError(
+      `The 'injectedImageProperties.${group}.${key}' value must be a finite number. ` +
+        `${typeof value === 'number' ? value : JSON.stringify(value)} has been provided instead`,
+    );
+  }
+  return value;
+}
 
 function calculateImageHash(buffer: Buffer): string {
   const hasher = crypto.createHash('sha1');
