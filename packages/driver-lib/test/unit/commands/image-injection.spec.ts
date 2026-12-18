@@ -216,6 +216,11 @@ describe('image injection', function () {
       ['a longer rotation value', expectedPayload('2 3', '1 2 -3', '10 20 30.5')],
       ['a longer size value', expectedPayload('2 3.5', '1 2 -3', '10 20 30')],
       [
+        'a second poster table section',
+        `${expectedPayload('2 3', '1 2 -3', '10 20 30')}\nposter table\nsize 1 1\nposition 0 0 -1.5\nrotation 0 0 0\n`,
+      ],
+      ['no poster table section', 'poster wall\nsize 2 3\nposition 1 2 -3\nrotation 10 20 30\n'],
+      [
         'the requested values in the wall section only',
         [
           'poster wall',
@@ -252,6 +257,58 @@ describe('image injection', function () {
       });
     }
 
+    for (const [title, existing] of [
+      ['CRLF line endings', expectedPayload('2 3', '1 2 -3', '10 20 30').replaceAll('\n', '\r\n')],
+      ['a BOM', `\uFEFF${expectedPayload('2 3', '1 2 -3', '10 20 30')}`],
+      [
+        'trailing whitespace',
+        expectedPayload('2 3', '1 2 -3', '10 20 30')
+          .split('\n')
+          .map((line) => `${line} \t`)
+          .join('\n'),
+      ],
+      ['no trailing newline', expectedPayload('2 3', '1 2 -3', '10 20 30').trimEnd()],
+      ['trailing blank lines', `${expectedPayload('2 3', '1 2 -3', '10 20 30')}\n\n`],
+      [
+        'an extra poster section',
+        `${expectedPayload('2 3', '1 2 -3', '10 20 30')}\nposter floor\nsize 1 1\nposition 0 -1 0\nrotation -90 0 0\n`,
+      ],
+    ] as const) {
+      it(`does not rewrite a matching config that has ${title}`, async function () {
+        driver.opts = {
+          injectedImageProperties: {
+            size: {scaleX: 2, scaleY: 3},
+            position: {x: 1, y: 2, z: -3},
+            rotation: {x: 10, y: 20, z: 30},
+          },
+        } as any;
+        sandbox.stub(support.fs, 'exists').withArgs(CONFIG_PATH).resolves(true);
+        sandbox.stub(support.fs, 'readFile').withArgs(CONFIG_PATH, 'utf8').resolves(existing);
+        const writeStub = sandbox.stub(support.fs, 'writeFile').resolves();
+
+        const result = await prepareEmulatorForImageInjection.call(driver, '/sdk');
+
+        assert.strictEqual(result, false);
+        assert.strictEqual(writeStub.called, false);
+      });
+    }
+
+    it('writes numeric strings in injectedImageProperties as numbers', async function () {
+      driver.opts = {
+        injectedImageProperties: {
+          size: {scaleX: ' 2.5 '},
+          rotation: {x: '10', z: '-1e1'},
+        },
+      } as any;
+      sandbox.stub(support.fs, 'exists').withArgs(CONFIG_PATH).resolves(false);
+      const writeStub = sandbox.stub(support.fs, 'writeFile').resolves();
+
+      const result = await prepareEmulatorForImageInjection.call(driver, '/sdk');
+
+      assert.strictEqual(result, true);
+      assert.strictEqual(String(writeStub.firstCall.args[1]), expectedPayload('2.5 1', '0 0 -1.5', '10 0 -10'));
+    });
+
     for (const [title, props, expectedMessage] of [
       ['NaN', {size: {scaleX: NaN}}, `'injectedImageProperties.size.scaleX' value must be a finite number. NaN`],
       [
@@ -265,9 +322,30 @@ describe('image injection', function () {
         `'injectedImageProperties.size.scaleY' value must be a finite number. "1.5m"`,
       ],
       [
-        'a numeric string',
-        {rotation: {x: '10'}},
-        `'injectedImageProperties.rotation.x' value must be a finite number. "10"`,
+        'an empty string',
+        {rotation: {x: ''}},
+        `'injectedImageProperties.rotation.x' value must be a finite number. ""`,
+      ],
+      [
+        'a whitespace-only string',
+        {rotation: {y: ' \t'}},
+        `'injectedImageProperties.rotation.y' value must be a finite number. " \\t"`,
+      ],
+      [
+        'a non-finite numeric string',
+        {position: {x: 'Infinity'}},
+        `'injectedImageProperties.position.x' value must be a finite number. "Infinity"`,
+      ],
+      [
+        'a boolean',
+        {size: {scaleX: true}},
+        `'injectedImageProperties.size.scaleX' value must be a finite number. true`,
+      ],
+      ['a number as a group', {size: 2}, `'injectedImageProperties.size' value must be an object. 2`],
+      [
+        'an array as a group',
+        {position: [1, 2, 3]},
+        `'injectedImageProperties.position' value must be an object. [1,2,3]`,
       ],
       [
         'a string with a line break',
