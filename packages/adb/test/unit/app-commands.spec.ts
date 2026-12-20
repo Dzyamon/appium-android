@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import net from 'node:net';
+import path from 'node:path';
 import {describe, it, beforeEach, afterEach} from 'node:test';
 import {promisify} from 'node:util';
 
@@ -125,6 +126,40 @@ ProcessRecord{def456 456:io.appium.android.apis/u0a123}`;
     it('should call shell with correct args', async function () {
       mocks.adb.expects('shell').once().withExactArgs(['pm', 'clear', apiDemosPackage], {quoteArgs: true}).returns('');
       await adb.clear(apiDemosPackage);
+    });
+  });
+
+  describe('pullApk', function () {
+    const tmpDir = path.resolve('tmp');
+    const localApk = path.resolve(tmpDir, `${apiDemosPackage}.apk`);
+    const appDir = `/data/app/~~Xq1==/${apiDemosPackage}-Ab3==`;
+
+    it('should pull the apk of a single-apk app', async function () {
+      mocks.adb
+        .expects('shell')
+        .once()
+        .withExactArgs(['pm', 'path', apiDemosPackage], {quoteArgs: true})
+        .returns(`package:${appDir}/base.apk\n`);
+      mocks.adb.expects('pull').once().withExactArgs(`${appDir}/base.apk`, localApk).returns('');
+      assert.strictEqual(await adb.pullApk(apiDemosPackage, tmpDir), localApk);
+    });
+    it('should pull base.apk of an app installed from split apks', async function () {
+      mocks.adb
+        .expects('shell')
+        .once()
+        .withExactArgs(['pm', 'path', apiDemosPackage], {quoteArgs: true})
+        .returns(
+          `package:${appDir}/split_config.arm64_v8a.apk\r\n` +
+            `package:${appDir}/base.apk\r\n` +
+            `package:${appDir}/split_config.xxhdpi.apk\r\n`,
+        );
+      mocks.adb.expects('pull').once().withExactArgs(`${appDir}/base.apk`, localApk).returns('');
+      assert.strictEqual(await adb.pullApk(apiDemosPackage, tmpDir), localApk);
+    });
+    it('should throw if the package is not installed', async function () {
+      mocks.adb.expects('shell').once().withExactArgs(['pm', 'path', apiDemosPackage], {quoteArgs: true}).returns('');
+      mocks.adb.expects('pull').never();
+      await assert.rejects(adb.pullApk(apiDemosPackage, tmpDir), /Cannot pull the \.apk package/);
     });
   });
 

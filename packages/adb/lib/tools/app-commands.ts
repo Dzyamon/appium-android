@@ -388,7 +388,13 @@ export async function pullApk(this: ADB, pkg: string, tmpDir: string): Promise<s
     throw new Error(`Cannot pull the .apk package for '${pkg}'. Original error: ${stdout}`);
   }
 
-  const remotePath = stdout.replace(packageMarker, '');
+  // Apps installed from split APKs print one `package:` line per APK
+  const remotePaths = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(packageMarker))
+    .map((line) => line.slice(packageMarker.length));
+  const remotePath = remotePaths.find((p) => path.posix.basename(p) === 'base.apk') ?? remotePaths[0];
   const tmpApp = path.resolve(tmpDir, `${pkg}.apk`);
   await this.pull(remotePath, tmpApp);
   log.debug(`Pulled app for package '${pkg}' to '${tmpApp}'`);
