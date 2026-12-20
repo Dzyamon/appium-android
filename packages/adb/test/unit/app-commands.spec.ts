@@ -727,7 +727,14 @@ package:com.android.chrome`;
         `;
     it('test install permission', function () {
       const per = extractMatchingPermissions(dumpsysOutput, ['install'], true);
-      assert.strictEqual(per.length, 4);
+      assert.deepStrictEqual(per, [
+        'android.car.permission.CAR_VENDOR_EXTENSION',
+        'android.123.permission.CAR_CONTROL_AUDIO_VOLUME',
+        'android.xxx.BLUETOOTH',
+        'com.google.android.c2dm.permission.RECEIVE',
+        'android.permission.BLUETOOTH_ADMIN',
+        'android.car.123.CAR_CONTROL_AUDIO_SETTINGS',
+      ]);
     });
     it('test install permission with granted false', function () {
       const per = extractMatchingPermissions(dumpsysOutput, ['install'], false);
@@ -740,6 +747,40 @@ package:com.android.chrome`;
     it('test runtime permission', function () {
       const per = extractMatchingPermissions(dumpsysOutput, ['runtime'], true);
       assert.strictEqual(per.length, 1);
+    });
+    it('should return full names of permissions outside the android.permission namespace', function () {
+      const output = `
+    pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    requested permissions:
+      android.permission.INTERNET
+      android.permission.health.READ_STEPS
+      com.example.app.permission.C2D_MESSAGE
+      com.android.vending.BILLING
+      android.permission.READ_SMS: restricted=true
+    install permissions:
+      android.permission.INTERNET: granted=true
+      com.android.vending.BILLING: granted=true
+    User 0: ceDataInode=32838 installed=true hidden=false suspended=false stopped=false
+      gids=[3003]
+      runtime permissions:
+        android.permission.health.READ_STEPS: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED ]
+        android.permission.READ_SMS: granted=true, flags=[ RESTRICTION_INSTALLER_EXEMPT ]
+      `;
+      assert.deepStrictEqual(extractMatchingPermissions(output, ['requested']), [
+        'android.permission.INTERNET',
+        'android.permission.health.READ_STEPS',
+        'com.example.app.permission.C2D_MESSAGE',
+        'com.android.vending.BILLING',
+        'android.permission.READ_SMS',
+      ]);
+      assert.deepStrictEqual(extractMatchingPermissions(output, ['install', 'runtime'], true), [
+        'android.permission.INTERNET',
+        'com.android.vending.BILLING',
+        'android.permission.READ_SMS',
+      ]);
+      assert.deepStrictEqual(extractMatchingPermissions(output, ['install', 'runtime'], false), [
+        'android.permission.health.READ_STEPS',
+      ]);
     });
   });
 
