@@ -1238,7 +1238,7 @@ export async function changeUserPrivileges(this: ADB, isElevated: boolean): Prom
 
   let wasAlreadyRooted = isRoot;
   try {
-    const {stdout} = await retryIfOffline(async () => await this.adbExec([cmd]));
+    const stdout: string = await retryIfOffline(async () => await this.adbExec([cmd]));
     log.debug(stdout);
 
     // on real devices in some situations we get an error in the stdout

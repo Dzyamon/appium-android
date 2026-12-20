@@ -325,7 +325,7 @@ describe('System calls 2', function () {
     });
     it('should restart adbd as root if necessary', async function () {
       mocks.adb.expects('isRoot').once().returns(false);
-      mocks.adb.expects('adbExec').once().withExactArgs(['root']).returns({stdout: ''});
+      mocks.adb.expects('adbExec').once().withExactArgs(['root']).returns('');
       mocks.adb.expects('shell').once().withExactArgs(['stop']).returns();
       mocks.adb
         .expects('setDeviceProperty')
@@ -403,7 +403,7 @@ describe('System calls 2', function () {
         code: 1,
       });
       mocks.adb.expects('reconnect').once();
-      mocks.adb.expects('adbExec').withExactArgs(['root']).onSecondCall().throws({
+      mocks.adb.expects('adbExec').once().withExactArgs(['root']).throws({
         stdout: '',
         stderr: 'some other error',
         code: 1,
@@ -422,17 +422,22 @@ describe('System calls 2', function () {
     });
     it('should call "unroot" on shell if call .unroot', async function () {
       mocks.adb.expects('isRoot').once().returns(true);
-      mocks.adb.expects('adbExec').once().withExactArgs(['unroot']).returns({stdout: 'Hello World'});
+      mocks.adb.expects('adbExec').once().withExactArgs(['unroot']).returns('Hello World');
       assert.deepStrictEqual(await adb.unroot(), {isSuccessful: true, wasAlreadyRooted: true});
     });
     it('should tell us if "wasAlreadyRooted"', async function () {
+      mocks.adb.expects('isRoot').once().returns(false);
+      mocks.adb.expects('adbExec').once().withExactArgs(['root']).returns('adbd is already running as root\n');
+      assert.deepStrictEqual(await adb.root(), {isSuccessful: true, wasAlreadyRooted: true});
+    });
+    it('should not report success if adbd cannot run as root', async function () {
       mocks.adb.expects('isRoot').once().returns(false);
       mocks.adb
         .expects('adbExec')
         .once()
         .withExactArgs(['root'])
-        .returns({stdout: 'Something something already running as root something something'});
-      assert.deepStrictEqual(await adb.root(), {isSuccessful: true, wasAlreadyRooted: true});
+        .returns('adbd cannot run as root in production builds\n');
+      assert.deepStrictEqual(await adb.root(), {isSuccessful: false, wasAlreadyRooted: false});
     });
     it('should not call root if isRoot returns true', async function () {
       mocks.adb.expects('isRoot').once().returns(true);
