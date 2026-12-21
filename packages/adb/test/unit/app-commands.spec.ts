@@ -11,6 +11,7 @@ import * as teen_process from 'teen_process';
 
 import {ADB} from '../../lib/adb.js';
 import {Logcat} from '../../lib/logcat.js';
+import {log} from '../../lib/logger.js';
 import {parseAapt2Strings, parseAaptStrings} from '../../lib/tools/apk-utils.js';
 import {
   parseLaunchableActivityNames,
@@ -154,7 +155,14 @@ ProcessRecord{def456 456:io.appium.android.apis/u0a123}`;
             `package:${appDir}/split_config.xxhdpi.apk\r\n`,
         );
       mocks.adb.expects('pull').once().withExactArgs(`${appDir}/base.apk`, localApk).returns('');
-      assert.strictEqual(await adb.pullApk(apiDemosPackage, tmpDir), localApk);
+      const logInfo = sinon.spy(log, 'info');
+      try {
+        assert.strictEqual(await adb.pullApk(apiDemosPackage, tmpDir), localApk);
+        // translations of app bundles live in language splits, so say what is left out
+        assert.ok(logInfo.calledWithMatch(/installed from 3 split APKs\. Only 'base\.apk' is pulled/));
+      } finally {
+        logInfo.restore();
+      }
     });
     it('should throw if the package is not installed', async function () {
       mocks.adb.expects('shell').once().withExactArgs(['pm', 'path', apiDemosPackage], {quoteArgs: true}).returns('');

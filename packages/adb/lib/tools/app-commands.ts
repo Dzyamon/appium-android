@@ -376,6 +376,10 @@ export async function getPackageInfo(this: ADB, pkg: string): Promise<AppInfo> {
 /**
  * Fetches base.apk of the given package to the local file system
  *
+ * For apps installed from split APKs (app bundles) only base.apk is fetched. Resources that the
+ * bundle keeps in configuration splits, such as translations in `split_config.<lang>.apk`,
+ * are not part of it.
+ *
  * @param pkg - The package identifier (must be already installed on the device)
  * @param tmpDir - The destination folder path
  * @returns Full path to the downloaded file
@@ -395,6 +399,12 @@ export async function pullApk(this: ADB, pkg: string, tmpDir: string): Promise<s
     .filter((line) => line.startsWith(packageMarker))
     .map((line) => line.slice(packageMarker.length));
   const remotePath = remotePaths.find((p) => path.posix.basename(p) === 'base.apk') ?? remotePaths[0];
+  if (remotePaths.length > 1) {
+    log.info(
+      `'${pkg}' is installed from ${remotePaths.length} split APKs. Only '${path.posix.basename(remotePath)}' ` +
+        `is pulled, so resources kept in configuration splits (for example translations) are not included`,
+    );
+  }
   const tmpApp = path.resolve(tmpDir, `${pkg}.apk`);
   await this.pull(remotePath, tmpApp);
   log.debug(`Pulled app for package '${pkg}' to '${tmpApp}'`);
