@@ -748,7 +748,7 @@ package:com.android.chrome`;
       const per = extractMatchingPermissions(dumpsysOutput, ['runtime'], true);
       assert.strictEqual(per.length, 1);
     });
-    it('should return full names of permissions outside the android.permission namespace', function () {
+    it('should return full names of permissions of any shape', function () {
       const output = `
     pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
     requested permissions:
@@ -756,10 +756,13 @@ package:com.android.chrome`;
       android.permission.health.READ_STEPS
       com.example.app.permission.C2D_MESSAGE
       com.android.vending.BILLING
+      com.my-company.app.permission.SYNC
+      MY_CUSTOM_PERMISSION
       android.permission.READ_SMS: restricted=true
     install permissions:
       android.permission.INTERNET: granted=true
       com.android.vending.BILLING: granted=true
+      MY_CUSTOM_PERMISSION: granted=true
     User 0: ceDataInode=32838 installed=true hidden=false suspended=false stopped=false
       gids=[3003]
       runtime permissions:
@@ -771,11 +774,14 @@ package:com.android.chrome`;
         'android.permission.health.READ_STEPS',
         'com.example.app.permission.C2D_MESSAGE',
         'com.android.vending.BILLING',
+        'com.my-company.app.permission.SYNC',
+        'MY_CUSTOM_PERMISSION',
         'android.permission.READ_SMS',
       ]);
       assert.deepStrictEqual(extractMatchingPermissions(output, ['install', 'runtime'], true), [
         'android.permission.INTERNET',
         'com.android.vending.BILLING',
+        'MY_CUSTOM_PERMISSION',
         'android.permission.READ_SMS',
       ]);
       assert.deepStrictEqual(extractMatchingPermissions(output, ['install', 'runtime'], false), [

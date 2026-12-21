@@ -1014,9 +1014,9 @@ export function extractMatchingPermissions(
     new RegExp(`^(\\s*${util.escapeRegExp(groupName)} permissions:[\\s\\S]+)`, 'm');
   const indentPattern = /\S|$/;
   // Each line of a group starts with the full permission name, optionally followed by
-  // a colon and attributes. Permission names are dotted strings, and app-defined ones
-  // do not have to contain a `permission` segment (e.g. com.android.vending.BILLING)
-  const permissionNamePattern = /^\s*([\w$]+(?:\.[\w$]+)+)(?=:|\s|$)/;
+  // a colon and attributes. Android does not validate the format of permission names,
+  // so app-defined ones may have any shape (e.g. com.android.vending.BILLING or MY_PERMISSION)
+  const permissionNamePattern = /^\s*([^\s:]+)/;
   const grantedStatePattern = /\bgranted=(\w+)/;
   const result: Array<{permission: string; granted?: boolean}> = [];
   for (const groupName of groupNames) {
