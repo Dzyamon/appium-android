@@ -1143,6 +1143,28 @@ function isCompatibleCdpHost(host: string): boolean {
   );
 }
 
+/**
+ * Copies driver options before they are changed for a new Chromedriver session.
+ * Plain objects and arrays are copied deeply, because the Chromedriver setup merges into
+ * nested values such as `chromeOptions`. Other values are kept by reference: Appium passes
+ * all server args to drivers, and structuredClone throws on function-valued ones such as
+ * `logHandler` when Appium is started programmatically.
+ *
+ * @param value - The value to copy
+ * @returns The copy
+ */
+export function cloneDriverOpts<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cloneDriverOpts(item)) as T;
+  }
+  if (util.isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, any>).map(([key, item]) => [key, cloneDriverOpts(item)]),
+    ) as T;
+  }
+  return value;
+}
+
 function merge<T extends Record<string, any>>(target: T, source: any): T {
   if (!util.isPlainObject(source)) {
     return target;

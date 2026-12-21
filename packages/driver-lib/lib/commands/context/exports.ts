@@ -16,6 +16,7 @@ import {
   WEBVIEW_BASE,
   WEBVIEW_WIN,
   bindChromedriverProxy,
+  cloneDriverOpts,
   dismissChromeWelcome,
   getWebViewsMapping,
   parseWebviewNames,
@@ -273,7 +274,7 @@ export async function startChromedriverProxy(
     await setupExistingChromedriver.bind(this)(cd, context);
   } else {
     // XXX: this suppresses errors about putting arbitrary stuff on opts
-    const opts = structuredClone(this.opts) as any;
+    const opts = cloneDriverOpts(this.opts) as any;
     opts.chromeUseRunningApp = true;
 
     // if requested, tell chromedriver to attach to the android package we have
@@ -445,7 +446,7 @@ export async function mobileGetChromeCapabilities(this: AndroidDriver): Promise<
 export async function startChromeSession(this: AndroidDriver): Promise<void> {
   this.log.info('Starting a chrome-based browser session');
   // XXX: this suppresses errors about putting arbitrary stuff on opts
-  const opts = structuredClone(this.opts) as any;
+  const opts = cloneDriverOpts(this.opts) as any;
 
   const knownPackages = [
     'org.chromium.chrome.shell',

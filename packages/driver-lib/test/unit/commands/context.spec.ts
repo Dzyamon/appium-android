@@ -9,7 +9,13 @@ import sinon from 'sinon';
 
 import {NATIVE_WIN} from '../../../lib/commands/constants.js';
 import * as webviewHelpers from '../../../lib/commands/context/helpers.js';
-import {WEBVIEW_BASE, WEBVIEW_WIN, CHROMIUM_WIN, setupNewChromedriver} from '../../../lib/commands/context/helpers.js';
+import {
+  WEBVIEW_BASE,
+  WEBVIEW_WIN,
+  CHROMIUM_WIN,
+  cloneDriverOpts,
+  setupNewChromedriver,
+} from '../../../lib/commands/context/helpers.js';
 import {AndroidDriver} from '../../../lib/driver.js';
 
 const CONTEXT_EXPORTS_PATH = '../../../lib/commands/context/exports.js';
@@ -290,6 +296,23 @@ describe('Context', function () {
       assert.strictEqual((driver.chromedriver!.restart as sinon.SinonStub).notCalled, true);
       assert.strictEqual(driver.chromedriver, stubbedChromedriver);
     });
+    it('should start a session when driver options contain functions', async function () {
+      // Appium passes all server args to drivers, so programmatic callers can add e.g. a logHandler function
+      const logHandler = () => {};
+      (driver.opts as any).logHandler = logHandler;
+      await driver.startChromedriverProxy('WEBVIEW_1', []);
+      assert.strictEqual(driver.sessionChromedrivers.WEBVIEW_1, driver.chromedriver);
+      assert.strictEqual((driver.opts as any).logHandler, logHandler);
+    });
+    it('should not change driver options when preparing the session', async function () {
+      driver.opts.chromeOptions = {args: ['--foo']};
+      (driver.opts as any)['goog:chromeOptions'] = {androidPackage: 'apkg'};
+      await driver.startChromedriverProxy('WEBVIEW_1', []);
+      const chromeOptions = (driver.chromedriver!.start as sinon.SinonStub).getCall(0).args[0].chromeOptions;
+      assert.strictEqual(chromeOptions.androidPackage, 'apkg');
+      assert.deepStrictEqual(driver.opts.chromeOptions, {args: ['--foo']});
+      assert.strictEqual((driver.opts as any).chromeUseRunningApp, undefined);
+    });
     it('should restart if chromedriver has not working web view', async function () {
       stubbedChromedriver.hasWorkingWebview = sinon.stub().returns(false);
       driver.sessionChromedrivers = {WEBVIEW_1: stubbedChromedriver};
@@ -367,6 +390,28 @@ describe('Context', function () {
         assert.strictEqual(requestedCaps.webSocketUrl, chromedriverForwardBiDi ? true : undefined);
       });
     }
+    it('should start a session when driver options contain functions', async function () {
+      Object.assign(driver.opts, {browserName: 'Chrome', appPackage: 'com.android.chrome', chromedriverPort: 9515});
+      (driver.opts as any).logHandler = () => {};
+      await driver.startChromeSession();
+      assert.strictEqual(driver.curContext, CHROMIUM_WIN);
+      assert.strictEqual(driver.sessionChromedrivers[CHROMIUM_WIN], driver.chromedriver);
+    });
+  });
+  describe('cloneDriverOpts', function () {
+    it('should copy plain objects and arrays deeply and keep other values by reference', function () {
+      const fn = () => {};
+      const date = new Date(0);
+      const opts = {fn, date, chromeOptions: {args: ['--foo'], prefs: {a: 1}}, list: [{b: 2}]};
+      const copy = cloneDriverOpts(opts);
+      assert.deepStrictEqual(copy, opts);
+      assert.strictEqual(copy.fn, fn);
+      assert.strictEqual(copy.date, date);
+      assert.notStrictEqual(copy.chromeOptions, opts.chromeOptions);
+      assert.notStrictEqual(copy.chromeOptions.args, opts.chromeOptions.args);
+      assert.notStrictEqual(copy.chromeOptions.prefs, opts.chromeOptions.prefs);
+      assert.notStrictEqual(copy.list[0], opts.list[0]);
+    });
   });
   describe('setupNewChromedriver', function () {
     const deviceId = () => driver.adb.curDeviceId as string;
