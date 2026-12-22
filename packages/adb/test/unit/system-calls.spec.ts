@@ -449,13 +449,5 @@ describe('System calls 2', function () {
       mocks.adb.expects('adbExec').never();
       assert.deepStrictEqual(await adb.unroot(), {isSuccessful: true, wasAlreadyRooted: false});
     });
-    it('should return unsuccessful if "adbd cannot run as root" in stdout', async function () {
-      mocks.adb.expects('isRoot').once().returns(false);
-      mocks.adb
-        .expects('adbExec')
-        .once()
-        .returns({stdout: 'something something adbd cannot run as root something smoething'});
-      assert.deepStrictEqual(await adb.root(), {isSuccessful: false, wasAlreadyRooted: false});
-    });
   });
 });

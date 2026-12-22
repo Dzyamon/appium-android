@@ -1209,7 +1209,7 @@ export async function reboot(this: ADB, retries: number = DEFAULT_ADB_REBOOT_RET
 export async function changeUserPrivileges(this: ADB, isElevated: boolean): Promise<RootResult> {
   const cmd = isElevated ? 'root' : 'unroot';
 
-  const retryIfOffline = async (cmdFunc: () => Promise<any>): Promise<any> => {
+  const retryIfOffline = async <T>(cmdFunc: () => Promise<T>): Promise<T> => {
     try {
       return await cmdFunc();
     } catch (err: unknown) {
@@ -1238,7 +1238,7 @@ export async function changeUserPrivileges(this: ADB, isElevated: boolean): Prom
 
   let wasAlreadyRooted = isRoot;
   try {
-    const stdout: string = await retryIfOffline(async () => await this.adbExec([cmd]));
+    const stdout = await retryIfOffline(async () => await this.adbExec([cmd]));
     log.debug(stdout);
 
     // on real devices in some situations we get an error in the stdout
