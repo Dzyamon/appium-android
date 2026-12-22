@@ -167,6 +167,32 @@ describe('tools/system-calls', function () {
     });
   });
 
+  describe('killAllEmulators', function () {
+    afterEach(function () {
+      currentExec = async () => ({stdout: '', stderr: '', code: 0});
+    });
+
+    it('should force kill emulator.exe with taskkill on Windows', async function () {
+      currentIsWindows = () => true;
+      const execStub = sinon.stub().resolves({stdout: '', stderr: '', code: 0});
+      currentExec = execStub;
+      await new ADB().killAllEmulators();
+      assert.deepEqual(execStub.firstCall.args, ['TASKKILL', ['/F', '/IM', 'emulator.exe']]);
+    });
+
+    it('should kill emulator processes with killall on other platforms', async function () {
+      const execStub = sinon.stub().resolves({stdout: '', stderr: '', code: 0});
+      currentExec = execStub;
+      await new ADB().killAllEmulators();
+      assert.deepEqual(execStub.firstCall.args, ['/usr/bin/killall', ['-m', 'emulator*']]);
+    });
+
+    it('should wrap the error of the kill command', async function () {
+      currentExec = sinon.stub().rejects(new Error('No matching processes'));
+      await assert.rejects(new ADB().killAllEmulators(), /Error killing emulators.*No matching processes/);
+    });
+  });
+
   describe('getBinaryFromPath', function () {
     it('should return the PATH location and cache it', async function () {
       const whichStub = sinon.stub().resolves('/usr/local/bin/bundletool');

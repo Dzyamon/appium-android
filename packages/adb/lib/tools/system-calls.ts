@@ -839,7 +839,8 @@ export async function killAllEmulators(this: ADB): Promise<void> {
   let args: string[];
   if (system.isWindows()) {
     cmd = 'TASKKILL';
-    args = ['TASKKILL', '/IM', 'emulator.exe'];
+    // /F is required: emulators started with -no-window have no window to close
+    args = ['/F', '/IM', 'emulator.exe'];
   } else {
     cmd = '/usr/bin/killall';
     args = ['-m', 'emulator*'];
