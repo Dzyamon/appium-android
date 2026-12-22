@@ -410,6 +410,17 @@ describe('System calls 2', function () {
       });
       assert.deepStrictEqual(await adb.root(), {isSuccessful: false, wasAlreadyRooted: false});
     });
+    it('should read the root output of the retry after reconnecting', async function () {
+      mocks.adb.expects('isRoot').once().returns(false);
+      mocks.adb.expects('adbExec').withExactArgs(['root']).onFirstCall().throws({
+        stdout: '',
+        stderr: 'adb: unable to connect for root: closed\n',
+        code: 1,
+      });
+      mocks.adb.expects('reconnect').once();
+      mocks.adb.expects('adbExec').once().withExactArgs(['root']).returns('adbd is already running as root\n');
+      assert.deepStrictEqual(await adb.root(), {isSuccessful: true, wasAlreadyRooted: true});
+    });
     it('should not restart adb if root throws err but stderr does not contain "closed" in message', async function () {
       mocks.adb.expects('isRoot').once().returns(false);
       mocks.adb.expects('adbExec').once().withExactArgs(['root']).throws({
