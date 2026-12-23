@@ -839,8 +839,9 @@ export async function killAllEmulators(this: ADB): Promise<void> {
   let args: string[];
   if (system.isWindows()) {
     cmd = 'TASKKILL';
-    // /F is required: emulators started with -no-window have no window to close
-    args = ['/F', '/IM', 'emulator.exe'];
+    // /F is required: emulators started with -no-window have no window to close.
+    // /T is required: emulator.exe is only a launcher, the VM runs in its qemu-system-* child process
+    args = ['/F', '/T', '/IM', 'emulator.exe'];
   } else {
     cmd = '/usr/bin/killall';
     args = ['-m', 'emulator*'];

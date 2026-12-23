@@ -172,15 +172,16 @@ describe('tools/system-calls', function () {
       currentExec = async () => ({stdout: '', stderr: '', code: 0});
     });
 
-    it('should force kill emulator.exe with taskkill on Windows', async function () {
+    it('should force kill emulator.exe and its child processes with taskkill on Windows', async function () {
       currentIsWindows = () => true;
       const execStub = sinon.stub().resolves({stdout: '', stderr: '', code: 0});
       currentExec = execStub;
       await new ADB().killAllEmulators();
-      assert.deepEqual(execStub.firstCall.args, ['TASKKILL', ['/F', '/IM', 'emulator.exe']]);
+      assert.deepEqual(execStub.firstCall.args, ['TASKKILL', ['/F', '/T', '/IM', 'emulator.exe']]);
     });
 
     it('should kill emulator processes with killall on other platforms', async function () {
+      currentIsWindows = () => false;
       const execStub = sinon.stub().resolves({stdout: '', stderr: '', code: 0});
       currentExec = execStub;
       await new ADB().killAllEmulators();
