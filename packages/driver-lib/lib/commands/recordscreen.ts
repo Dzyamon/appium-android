@@ -91,7 +91,14 @@ export async function startRecordingScreen(
     stopped: false,
   };
   this._screenRecordingProperties = recordingProps;
-  await scheduleScreenRecord.bind(this)(recordingProps);
+  try {
+    await scheduleScreenRecord.bind(this)(recordingProps);
+  } catch (err) {
+    await cancelScreenRecord.bind(this)(recordingProps);
+    // Otherwise each following start or stop call would fail because there are no records to fetch
+    this._screenRecordingProperties = undefined;
+    throw err;
+  }
   return result;
 }
 
@@ -269,6 +276,7 @@ async function scheduleScreenRecord(
     })();
   });
 
+  recordingProperties.recordingProcess = recordingProc;
   await recordingProc.start(0);
   try {
     await waitForCondition(async () => await this.adb.fileExists(pathOnDevice), {
@@ -283,7 +291,19 @@ async function scheduleScreenRecord(
   }
 
   recordingProperties.records.push(pathOnDevice);
-  recordingProperties.recordingProcess = recordingProc;
+}
+
+async function cancelScreenRecord(this: AndroidDriver, recordingProperties: ScreenRecordingProperties): Promise<void> {
+  // This also prevents the next chunk from being scheduled when the process ends
+  recordingProperties.stopped = true;
+  try {
+    await terminateBackgroundScreenRecording(this.adb, true);
+    if (recordingProperties.recordingProcess?.isRunning) {
+      await recordingProperties.recordingProcess.stop('SIGINT', PROCESS_SHUTDOWN_TIMEOUT);
+    }
+  } catch (err) {
+    this.log.warn(`Cannot clean up after the failed screen recording: ${(err as Error).message}`);
+  }
 }
 
 async function mergeScreenRecords(this: AndroidDriver, mediaFiles: string[]): Promise<string> {
