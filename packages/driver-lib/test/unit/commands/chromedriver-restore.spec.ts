@@ -5,7 +5,7 @@ import {ADB} from 'appium-adb';
 import {Chromedriver} from 'appium-chromedriver';
 import sinon from 'sinon';
 
-import {bindChromedriverProxy} from '../../../lib/commands/context/helpers.js';
+import {bindChromedriverProxy, setupExistingChromedriver} from '../../../lib/commands/context/helpers.js';
 import {AndroidDriver} from '../../../lib/driver.js';
 
 const DEVTOOLS_MESSAGE = 'unknown error: disconnected: not connected to DevTools';
@@ -293,6 +293,57 @@ describe('Chromedriver auto restore', function () {
       } finally {
         clock.restore();
       }
+    });
+  });
+
+  describe('setupExistingChromedriver', function () {
+    // same as the real one: only an online instance answers and can be restarted
+    function makeExistingChromedriver() {
+      const cd = makeChromedriver();
+      cd.hasWorkingWebview = sinon.stub().callsFake(async () => cd.state === Chromedriver.STATE_ONLINE);
+      cd.restart.callsFake(async () => {
+        if (cd.state !== Chromedriver.STATE_ONLINE) {
+          throw new Error("Can't restart when we're not online");
+        }
+        cd.state = Chromedriver.STATE_RESTARTING;
+        return await cd.start(cd.capabilities, false);
+      });
+      return cd;
+    }
+
+    it('starts the instance if a previous restart has failed', async function () {
+      const cd = makeExistingChromedriver();
+      cd.hasWorkingWebview.onFirstCall().resolves(false);
+      cd.start.onFirstCall().rejects(new Error('chrome not reachable'));
+      await assert.rejects(setupExistingChromedriver.bind(driver)(cd, 'WEBVIEW_1'), /chrome not reachable/);
+      assert.equal(cd.state, Chromedriver.STATE_RESTARTING);
+
+      // the web view is available again
+      assert.equal(await setupExistingChromedriver.bind(driver)(cd, 'WEBVIEW_1'), cd);
+      assert.equal(cd.state, Chromedriver.STATE_ONLINE);
+      assert.equal(cd.restart.calledOnce, true);
+      assert.equal(cd.start.lastCall.calledWithExactly(cd.capabilities, false), true);
+    });
+
+    it('waits for a restore in progress instead of starting the instance twice', async function () {
+      const cd = makeExistingChromedriver();
+      cd.jwproxy.command.onFirstCall().rejects(lostError());
+      let finishStart!: () => void;
+      const starting = new Promise<void>((resolve) => {
+        cd.start.onFirstCall().callsFake(async () => {
+          resolve();
+          await new Promise<void>((done) => (finishStart = done));
+          return await cd.startSession();
+        });
+      });
+      bindChromedriverProxy.bind(driver)(cd);
+      const command = driver.proxyCommand?.('/a', 'GET');
+      await starting;
+
+      const setup = setupExistingChromedriver.bind(driver)(cd, 'WEBVIEW_1');
+      finishStart();
+      await Promise.all([command, setup]);
+      assert.equal(cd.start.calledOnce, true);
     });
   });
 

@@ -292,6 +292,7 @@ describe('Context', function () {
     });
     it('should restart if chromedriver has not working web view', async function () {
       stubbedChromedriver.hasWorkingWebview = sinon.stub().returns(false);
+      stubbedChromedriver.state = Chromedriver.STATE_ONLINE;
       driver.sessionChromedrivers = {WEBVIEW_1: stubbedChromedriver};
       await driver.startChromedriverProxy('WEBVIEW_1', []);
       assert.strictEqual((driver.chromedriver!.restart as sinon.SinonStub).calledOnce, true);
