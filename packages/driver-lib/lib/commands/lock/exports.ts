@@ -66,13 +66,13 @@ export async function unlock(this: AndroidDriver): Promise<void> {
 
 /**
  * Unlocks the device with the specified options.
+ * An option that is not provided is taken from the corresponding session capability.
  *
  * @param key - The unlock key. The value of this key depends on the actual unlock type and
  *              could be a pin/password/pattern value or a biometric finger id.
- *              If not provided then the corresponding value from session capabilities is used.
- * @param type - The unlock type. If not provided then the corresponding value from session capabilities is used.
+ * @param type - The unlock type.
  * @param strategy - Setting it to 'uiautomator' will enforce the driver to avoid using special
- *                  ADB shortcuts in order to speed up the unlock procedure. 'uiautomator' by default.
+ *                  ADB shortcuts in order to speed up the unlock procedure. 'locksettings' by default.
  * @param timeoutMs - The maximum time in milliseconds to wait until the screen gets unlocked. 2000ms by default.
  */
 export async function mobileUnlock(
@@ -82,16 +82,13 @@ export async function mobileUnlock(
   strategy?: string,
   timeoutMs?: number,
 ): Promise<void> {
-  if (!key && !type) {
-    await this.unlock();
-  } else {
-    await unlockWithOptions.bind(this)({
-      unlockKey: key,
-      unlockType: type,
-      unlockStrategy: strategy,
-      unlockSuccessTimeout: timeoutMs,
-    } as AndroidDriverCaps);
-  }
+  await unlockWithOptions.bind(this)({
+    ...this.opts,
+    unlockKey: key || this.opts.unlockKey,
+    unlockType: type || this.opts.unlockType,
+    unlockStrategy: strategy ?? this.opts.unlockStrategy,
+    unlockSuccessTimeout: timeoutMs ?? this.opts.unlockSuccessTimeout,
+  } as AndroidDriverCaps);
 }
 
 // #region Internal Helpers

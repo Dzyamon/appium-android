@@ -150,6 +150,74 @@ describe('Lock', function () {
       } as AndroidDriverCaps);
     });
   });
+  describe('mobileUnlock', function () {
+    let pinUnlock: sinon.SinonStub;
+    let fastUnlock: sinon.SinonStub;
+    let verifyUnlock: sinon.SinonStub;
+    let dismissKeyguard: sinon.SinonStub;
+
+    async function mobileUnlock(
+      t: TestContext,
+      caps: Partial<AndroidDriverCaps>,
+      ...args: Parameters<AndroidDriver['mobileUnlock']>
+    ): Promise<void> {
+      t.mock.module(HELPERS_PATH, {namedExports: {...lockHelpers, pinUnlock, fastUnlock, verifyUnlock}});
+      Object.assign(driver.opts, caps);
+      await (await importFresh(EXPORTS_PATH)).mobileUnlock.bind(driver)(...args);
+    }
+
+    beforeEach(function () {
+      pinUnlock = sandbox.stub().resolves();
+      fastUnlock = sandbox.stub().resolves();
+      verifyUnlock = sandbox.stub().resolves();
+      sandbox.stub(driver.adb, 'isScreenLocked').resolves(true);
+      sandbox.stub(driver.adb, 'isLockManagementSupported').resolves(true);
+      dismissKeyguard = sandbox.stub(driver.adb, 'dismissKeyguard').resolves();
+    });
+
+    it('should use the capabilities if no arguments are given', async function (t) {
+      await mobileUnlock(t, {
+        unlockKey: '1111',
+        unlockType: 'pin',
+        unlockStrategy: 'uiautomator',
+        unlockSuccessTimeout: 7000,
+      });
+      sinon.assert.calledOnce(pinUnlock);
+      sinon.assert.notCalled(fastUnlock);
+      sinon.assert.calledOnceWithExactly(verifyUnlock, 7000);
+    });
+    it('should use the strategy and the timeout of the capabilities with the given key and type', async function (t) {
+      await mobileUnlock(t, {unlockStrategy: 'uiautomator', unlockSuccessTimeout: 7000}, '2222', 'pin');
+      sinon.assert.calledOnce(pinUnlock);
+      assert.equal(pinUnlock.firstCall.args[0].unlockKey, '2222');
+      sinon.assert.notCalled(fastUnlock);
+      sinon.assert.calledOnceWithExactly(verifyUnlock, 7000);
+    });
+    it('should use the given strategy and timeout with the key and the type of the capabilities', async function (t) {
+      await mobileUnlock(t, {unlockKey: '1111', unlockType: 'pin'}, undefined, undefined, 'uiautomator', 9000);
+      sinon.assert.calledOnce(pinUnlock);
+      assert.equal(pinUnlock.firstCall.args[0].unlockKey, '1111');
+      sinon.assert.notCalled(fastUnlock);
+      sinon.assert.calledOnceWithExactly(verifyUnlock, 9000);
+    });
+    it('should use the given timeout for a simple lock screen', async function (t) {
+      await mobileUnlock(t, {}, undefined, undefined, undefined, 9000);
+      sinon.assert.calledOnce(dismissKeyguard);
+      sinon.assert.calledOnceWithExactly(verifyUnlock, 9000);
+    });
+    it('should prefer the arguments over the capabilities', async function (t) {
+      await mobileUnlock(
+        t,
+        {unlockKey: 'appium', unlockType: 'password', unlockStrategy: 'uiautomator', unlockSuccessTimeout: 7000},
+        '2222',
+        'pin',
+        'locksettings',
+        0,
+      );
+      sinon.assert.calledOnceWithExactly(fastUnlock, {credential: '2222', credentialType: 'pin'});
+      sinon.assert.calledOnceWithExactly(verifyUnlock, 0);
+    });
+  });
   describe('validateUnlockCapabilities', function () {
     function toCaps(unlockType: string, unlockKey: string | undefined) {
       return {
