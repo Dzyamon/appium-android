@@ -294,6 +294,31 @@ describe('Chromedriver auto restore', function () {
         clock.restore();
       }
     });
+
+    it('does not start an instance that has been stopped during a restore', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'performance', 'Date']});
+      try {
+        const cd = makeChromedriver();
+        cd.jwproxy.command.onFirstCall().rejects(lostError());
+        cd.restart.callsFake(async () => {
+          throw new Error("Can't restart when we're not online");
+        });
+        cd.restart.onFirstCall().callsFake(async () => {
+          cd.state = Chromedriver.STATE_RESTARTING;
+          throw new Error('no webview yet');
+        });
+        bindChromedriverProxy.bind(driver)(cd);
+        const failed = assert.rejects(async () => await driver.proxyCommand?.('/a', 'GET'), /closed/);
+        await clock.tickAsync(500);
+        // the driver session is deleted
+        cd.state = Chromedriver.STATE_STOPPED;
+        await clock.tickAsync(20000);
+        await failed;
+        assert.equal(cd.start.called, false);
+      } finally {
+        clock.restore();
+      }
+    });
   });
 
   describe('setupExistingChromedriver', function () {
@@ -324,6 +349,15 @@ describe('Chromedriver auto restore', function () {
       assert.equal(cd.restart.calledOnce, true);
       assert.equal(cd.start.lastCall.calledWithExactly(cd.capabilities, false), true);
     });
+
+    for (const state of [Chromedriver.STATE_STARTING, Chromedriver.STATE_STOPPING, Chromedriver.STATE_STOPPED]) {
+      it(`does not start an instance in the ${state} state`, async function () {
+        const cd = makeExistingChromedriver();
+        cd.state = state;
+        await assert.rejects(setupExistingChromedriver.bind(driver)(cd, 'WEBVIEW_1'), /not online/);
+        assert.equal(cd.start.called, false);
+      });
+    }
 
     it('waits for a restore in progress instead of starting the instance twice', async function () {
       const cd = makeExistingChromedriver();

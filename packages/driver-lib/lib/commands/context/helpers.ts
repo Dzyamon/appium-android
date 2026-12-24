@@ -473,10 +473,11 @@ const RESTORE_STATES = new WeakMap<Chromedriver, RestoreState>();
 
 /**
  * Creates a new session on the given Chromedriver with the capabilities of the previous one.
- * A failed restart leaves the instance offline, so it is started directly then.
+ * A failed restart leaves the instance in the restarting state, so it is started directly then.
+ * Any other offline instance is rejected by restart(), e.g. the one stopped along with the driver session.
  */
 async function reinitializeSession(cd: Chromedriver): ReturnType<Chromedriver['start']> {
-  return cd.state === Chromedriver.STATE_ONLINE ? await cd.restart() : await cd.start(cd.capabilities, false);
+  return cd.state === Chromedriver.STATE_RESTARTING ? await cd.start(cd.capabilities, false) : await cd.restart();
 }
 
 /**
