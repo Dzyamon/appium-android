@@ -3,6 +3,7 @@ import {EventEmitter} from 'node:events';
 import {describe, it, beforeEach, afterEach} from 'node:test';
 
 import {ADB} from 'appium-adb';
+import {waitForCondition} from 'asyncbox';
 import sinon from 'sinon';
 import type {SubProcess} from 'teen_process';
 
@@ -36,9 +37,11 @@ describe('recording the screen', {timeout: 60000}, function () {
     let processes: FakeScreenRecord[];
     let fileExists: sinon.SinonStub;
     let shell: sinon.SinonStub;
+    let rimraf: sinon.SinonStub;
 
     beforeEach(function () {
       processes = [];
+      rimraf = sandbox.stub(adb, 'rimraf').resolves();
       sandbox.stub(driver, 'isEmulator').returns(false);
       sandbox.stub(adb, 'getApiLevel').resolves(34);
       sandbox.stub(adb, 'getProcessIdsByName').callsFake(async () => (processes.some((p) => p.isOnDevice) ? [42] : []));
@@ -97,6 +100,33 @@ describe('recording the screen', {timeout: 60000}, function () {
       assert.equal(processes.length, 1);
     });
 
+    it('should fail if the process dies after its file is created', async function () {
+      fileExists.callsFake(async () => {
+        processes[0].die();
+        return true;
+      });
+      await assert.rejects(driver.startRecordingScreen({videoSize: '10000x10000'}), /has unexpectedly ended/);
+
+      assert.equal(processes.length, 1);
+      assert.equal(driver._screenRecordingProperties, undefined);
+    });
+
+    it('should not wait for the file if the process dies', async function () {
+      fileExists.callsFake(async () => {
+        processes[0].die();
+        return false;
+      });
+      await assert.rejects(driver.startRecordingScreen({videoSize: 'invalid'}), /has unexpectedly ended/);
+
+      assert.equal(fileExists.callCount, 1);
+    });
+
+    it('should delete the file from the device', async function () {
+      await assert.rejects(driver.startRecordingScreen(), /does not exist after/);
+
+      assert.deepEqual(rimraf.args, [[fileExists.firstCall.args[0]]]);
+    });
+
     it('should stop the local process if the one on the device cannot be stopped', async function () {
       shell.withArgs(sinon.match.array.startsWith(['kill'])).rejects(new Error('device offline'));
       await assert.rejects(driver.startRecordingScreen(), /does not exist after/);
@@ -108,9 +138,11 @@ describe('recording the screen', {timeout: 60000}, function () {
     it('should throw the original error if the whole cleanup fails', async function () {
       shell.withArgs(sinon.match.array.startsWith(['kill'])).rejects(new Error('device offline'));
       const stop = sandbox.stub(FakeScreenRecord.prototype, 'stop').rejects(new Error('cannot stop'));
+      rimraf.rejects(new Error('cannot delete'));
       await assert.rejects(driver.startRecordingScreen(), /does not exist after/);
 
       assert.equal(stop.calledOnce, true);
+      assert.equal(rimraf.calledOnce, true);
       assert.equal(driver._screenRecordingProperties, undefined);
     });
   });
@@ -150,6 +182,24 @@ describe('recording the screen', {timeout: 60000}, function () {
 
       assert.equal(processes.length, 2);
     });
+
+    it('should only clean up the failed chunk if a following one does not start', async function () {
+      const shell = sandbox.stub(adb, 'shell').resolves('');
+      const rimraf = sandbox.stub(adb, 'rimraf').resolves();
+      await driver.startRecordingScreen();
+      const {records} = driver._screenRecordingProperties!;
+      const [firstRecord] = records;
+
+      fileExists.rejects(new Error('device offline'));
+      processes[0].end();
+      await waitForCondition(() => rimraf.called, {waitMs: 5000, intervalMs: 10});
+
+      assert.equal(processes.length, 2);
+      assert.equal(processes[1].isRunning, false);
+      assert.deepEqual(rimraf.args, [[fileExists.lastCall.args[0]]]);
+      assert.deepEqual(records, [firstRecord]);
+      assert.equal(shell.called, false);
+    });
   });
 });
 
@@ -169,6 +219,12 @@ class FakeScreenRecord extends EventEmitter {
   end(): void {
     this.isRunning = false;
     this.isOnDevice = false;
-    this.emit('end');
+    this.emit('end', 0, null);
+  }
+
+  die(): void {
+    this.isRunning = false;
+    this.isOnDevice = false;
+    this.emit('die', 1, null);
   }
 }

@@ -4,7 +4,7 @@ import {fs, net, system, tempDir, timing, util} from '@appium/support';
 import type {NetOptions, HttpUploadOptions} from '@appium/support';
 import type {ADB} from 'appium-adb';
 import {waitForCondition} from 'asyncbox';
-import {exec} from 'teen_process';
+import {exec, type SubProcess} from 'teen_process';
 
 import type {AndroidDriverConstraints} from '../constraints.js';
 import type {AndroidDriver} from '../driver.js';
@@ -94,7 +94,6 @@ export async function startRecordingScreen(
   try {
     await scheduleScreenRecord.bind(this)(recordingProps);
   } catch (err) {
-    await cancelScreenRecord.bind(this)(recordingProps);
     // Otherwise each following start or stop call would fail because there are no records to fetch
     this._screenRecordingProperties = undefined;
     throw err;
@@ -228,70 +227,88 @@ async function scheduleScreenRecord(
     return;
   }
 
-  const {timer, videoSize, bitRate, timeLimit, bugReport} = recordingProperties;
-
-  let currentTimeLimit = MAX_RECORDING_TIME_SEC;
-  if (util.hasValue(recordingProperties.currentTimeLimit)) {
-    const currentTimeLimitInt = parseInt(String(recordingProperties.currentTimeLimit), 10);
-    if (!isNaN(currentTimeLimitInt) && currentTimeLimitInt < MAX_RECORDING_TIME_SEC) {
-      currentTimeLimit = currentTimeLimitInt;
-    }
-  }
+  const {videoSize, bitRate, bugReport, currentTimeLimit, records} = recordingProperties;
   const pathOnDevice = `/sdcard/${util.uuidV4().substring(0, 8)}${DEFAULT_EXT}`;
   const recordingProc = this.adb.screenrecord(pathOnDevice, {
     videoSize,
     bitRate,
-    timeLimit: currentTimeLimit,
+    timeLimit: resolveChunkTimeLimit(currentTimeLimit),
     bugReport,
   });
-
-  const scheduleNextChunk = () => {
-    if (recordingProperties.stopped || !util.hasValue(timeLimit)) {
-      return;
-    }
-    const currentDuration = timer.getDuration().asSeconds.toFixed(0);
-    this.log.debug(`The overall screen recording duration is ${currentDuration}s so far`);
-    const timeLimitInt = parseInt(String(timeLimit), 10);
-    if (isNaN(timeLimitInt) || Number(currentDuration) >= timeLimitInt) {
-      this.log.debug('There is no need to start the next recording chunk');
-      return;
-    }
-
-    recordingProperties.currentTimeLimit = timeLimitInt - Number(currentDuration);
-    const chunkDuration =
-      recordingProperties.currentTimeLimit < MAX_RECORDING_TIME_SEC
-        ? recordingProperties.currentTimeLimit
-        : MAX_RECORDING_TIME_SEC;
-    this.log.debug(
-      `Starting the next ${chunkDuration}s-chunk ` +
-        `of screen recording in order to achieve ${timeLimitInt}s total duration`,
-    );
-    void (async () => {
-      try {
-        await scheduleScreenRecord.bind(this)(recordingProperties);
-      } catch (e) {
-        this.log.error((e as Error).stack);
-        recordingProperties.stopped = true;
-      }
-    })();
-  };
 
   // If the process ends before its file is found then it might have failed to start,
   // and the next chunk would fail the same way
   let isFileCreated = false;
   let hasEndedEarly = false;
+  let hasFailed = false;
   recordingProc.on('end', () => {
     if (isFileCreated) {
-      scheduleNextChunk();
+      scheduleNextChunk.bind(this)(recordingProperties);
     } else {
       hasEndedEarly = true;
     }
   });
+  // This event is only emitted if the exit code is not zero
+  recordingProc.on('die', () => {
+    hasFailed = true;
+  });
 
   recordingProperties.recordingProcess = recordingProc;
-  await recordingProc.start(0);
   try {
-    await waitForCondition(async () => await this.adb.fileExists(pathOnDevice), {
+    await recordingProc.start(0);
+    await waitForRecordFile(this.adb, pathOnDevice, () => hasFailed);
+  } catch (err) {
+    // This also prevents the next chunk from being scheduled
+    recordingProperties.stopped = true;
+    // Only the first chunk is known to have no other recordings running on the device
+    const shouldTerminateAll = util.isEmpty(records);
+    await cleanUpFailedChunk.bind(this)(recordingProc, pathOnDevice, shouldTerminateAll);
+    throw err;
+  }
+
+  records.push(pathOnDevice);
+  isFileCreated = true;
+  if (hasEndedEarly) {
+    scheduleNextChunk.bind(this)(recordingProperties);
+  }
+}
+
+function scheduleNextChunk(this: AndroidDriver, recordingProperties: ScreenRecordingProperties): void {
+  const {timer, timeLimit, stopped} = recordingProperties;
+  if (stopped || !util.hasValue(timeLimit)) {
+    return;
+  }
+  const currentDuration = timer.getDuration().asSeconds.toFixed(0);
+  this.log.debug(`The overall screen recording duration is ${currentDuration}s so far`);
+  const timeLimitInt = parseInt(String(timeLimit), 10);
+  if (isNaN(timeLimitInt) || Number(currentDuration) >= timeLimitInt) {
+    this.log.debug('There is no need to start the next recording chunk');
+    return;
+  }
+
+  recordingProperties.currentTimeLimit = timeLimitInt - Number(currentDuration);
+  this.log.debug(
+    `Starting the next ${resolveChunkTimeLimit(recordingProperties.currentTimeLimit)}s-chunk ` +
+      `of screen recording in order to achieve ${timeLimitInt}s total duration`,
+  );
+  void (async () => {
+    try {
+      await scheduleScreenRecord.bind(this)(recordingProperties);
+    } catch (e) {
+      this.log.error((e as Error).stack);
+      recordingProperties.stopped = true;
+    }
+  })();
+}
+
+function resolveChunkTimeLimit(timeLimit?: string | number | null): number {
+  const timeLimitInt = parseInt(String(timeLimit), 10);
+  return isNaN(timeLimitInt) ? MAX_RECORDING_TIME_SEC : Math.min(timeLimitInt, MAX_RECORDING_TIME_SEC);
+}
+
+async function waitForRecordFile(adb: ADB, pathOnDevice: string, hasProcessFailed: () => boolean): Promise<void> {
+  try {
+    await waitForCondition(async () => hasProcessFailed() || (await adb.fileExists(pathOnDevice)), {
       waitMs: RETRY_TIMEOUT,
       intervalMs: RETRY_PAUSE,
     });
@@ -301,29 +318,40 @@ async function scheduleScreenRecord(
         `Is ${SCREENRECORD_BINARY} utility available and operational on the device under test?`,
     );
   }
-
-  recordingProperties.records.push(pathOnDevice);
-  isFileCreated = true;
-  if (hasEndedEarly) {
-    scheduleNextChunk();
+  // The file is created before the video encoder is configured, so it may exist even if the start has failed
+  if (hasProcessFailed()) {
+    throw new Error(
+      `The ${SCREENRECORD_BINARY} process has unexpectedly ended during the start. ` +
+        `Does the device under test support the provided recording options?`,
+    );
   }
 }
 
-async function cancelScreenRecord(this: AndroidDriver, recordingProperties: ScreenRecordingProperties): Promise<void> {
-  recordingProperties.stopped = true;
-  const {recordingProcess} = recordingProperties;
-  try {
-    await terminateBackgroundScreenRecording(this.adb, true);
-  } catch (err) {
-    this.log.warn((err as Error).message);
+async function cleanUpFailedChunk(
+  this: AndroidDriver,
+  recordingProcess: SubProcess,
+  pathOnDevice: string,
+  shouldTerminateAll: boolean,
+): Promise<void> {
+  // Each step must be done even if the previous ones fail
+  if (shouldTerminateAll) {
+    try {
+      await terminateBackgroundScreenRecording(this.adb, true);
+    } catch (err) {
+      this.log.warn((err as Error).message);
+    }
   }
-  // The local process must be stopped even if the one on the device cannot be
   try {
-    if (recordingProcess?.isRunning) {
+    if (recordingProcess.isRunning) {
       await recordingProcess.stop('SIGINT', PROCESS_SHUTDOWN_TIMEOUT);
     }
   } catch (err) {
     this.log.warn(`Unable to stop the failed screen recording process: ${(err as Error).message}`);
+  }
+  try {
+    await this.adb.rimraf(pathOnDevice);
+  } catch (err) {
+    this.log.warn(`Unable to delete the failed screen recording '${pathOnDevice}': ${(err as Error).message}`);
   }
 }
 
