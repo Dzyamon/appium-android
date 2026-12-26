@@ -35,21 +35,20 @@ describe('recording the screen', {timeout: 60000}, function () {
   describe('after a failed start', function () {
     let processes: FakeScreenRecord[];
     let fileExists: sinon.SinonStub;
+    let shell: sinon.SinonStub;
 
     beforeEach(function () {
       processes = [];
       sandbox.stub(driver, 'isEmulator').returns(false);
       sandbox.stub(adb, 'getApiLevel').resolves(34);
       sandbox.stub(adb, 'getProcessIdsByName').callsFake(async () => (processes.some((p) => p.isOnDevice) ? [42] : []));
-      sandbox
-        .stub(adb, 'shell')
-        .withArgs(sinon.match.array.startsWith(['kill']))
-        .callsFake(async () => {
-          for (const proc of processes) {
-            proc.isOnDevice = false;
-          }
-          return '';
-        });
+      shell = sandbox.stub(adb, 'shell');
+      shell.withArgs(sinon.match.array.startsWith(['kill'])).callsFake(async () => {
+        for (const proc of processes) {
+          proc.isOnDevice = false;
+        }
+        return '';
+      });
       sandbox.stub(adb, 'screenrecord').callsFake(() => {
         const proc = new FakeScreenRecord();
         processes.push(proc);
@@ -88,11 +87,68 @@ describe('recording the screen', {timeout: 60000}, function () {
       assert.equal(processes.length, 1);
     });
 
-    it('should throw the original error if the cleanup fails', async function () {
-      sandbox.stub(FakeScreenRecord.prototype, 'stop').rejects(new Error('cannot stop'));
+    it('should not start the next chunk if the process ends during the start', async function () {
+      fileExists.callsFake(async () => {
+        processes[0].end();
+        throw new Error('no file');
+      });
+      await assert.rejects(driver.startRecordingScreen({videoSize: 'invalid'}), /does not exist after/);
+
+      assert.equal(processes.length, 1);
+    });
+
+    it('should stop the local process if the one on the device cannot be stopped', async function () {
+      shell.withArgs(sinon.match.array.startsWith(['kill'])).rejects(new Error('device offline'));
       await assert.rejects(driver.startRecordingScreen(), /does not exist after/);
 
+      assert.equal(processes[0].isRunning, false);
       assert.equal(driver._screenRecordingProperties, undefined);
+    });
+
+    it('should throw the original error if the whole cleanup fails', async function () {
+      shell.withArgs(sinon.match.array.startsWith(['kill'])).rejects(new Error('device offline'));
+      const stop = sandbox.stub(FakeScreenRecord.prototype, 'stop').rejects(new Error('cannot stop'));
+      await assert.rejects(driver.startRecordingScreen(), /does not exist after/);
+
+      assert.equal(stop.calledOnce, true);
+      assert.equal(driver._screenRecordingProperties, undefined);
+    });
+  });
+
+  describe('recording chunks', function () {
+    let processes: FakeScreenRecord[];
+    let fileExists: sinon.SinonStub;
+
+    beforeEach(function () {
+      processes = [];
+      sandbox.stub(driver, 'isEmulator').returns(false);
+      sandbox.stub(adb, 'getApiLevel').resolves(34);
+      sandbox.stub(adb, 'getProcessIdsByName').resolves([]);
+      sandbox.stub(adb, 'screenrecord').callsFake(() => {
+        const proc = new FakeScreenRecord();
+        processes.push(proc);
+        return proc as unknown as SubProcess;
+      });
+      fileExists = sandbox.stub(adb, 'fileExists').resolves(true);
+    });
+
+    it('should start the next chunk when the previous one ends', async function () {
+      await driver.startRecordingScreen();
+      assert.equal(processes.length, 1);
+
+      processes[0].end();
+      assert.equal(processes.length, 2);
+    });
+
+    it('should start the next chunk if the previous one ends before its file is found', async function () {
+      fileExists.onFirstCall().callsFake(async () => {
+        processes[0].end();
+        assert.equal(processes.length, 1);
+        return true;
+      });
+      await driver.startRecordingScreen();
+
+      assert.equal(processes.length, 2);
     });
   });
 });
@@ -108,5 +164,11 @@ class FakeScreenRecord extends EventEmitter {
 
   async stop(): Promise<void> {
     this.isRunning = false;
+  }
+
+  end(): void {
+    this.isRunning = false;
+    this.isOnDevice = false;
+    this.emit('end');
   }
 }

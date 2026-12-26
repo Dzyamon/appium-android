@@ -245,7 +245,7 @@ async function scheduleScreenRecord(
     bugReport,
   });
 
-  recordingProc.on('end', () => {
+  const scheduleNextChunk = () => {
     if (recordingProperties.stopped || !util.hasValue(timeLimit)) {
       return;
     }
@@ -274,6 +274,18 @@ async function scheduleScreenRecord(
         recordingProperties.stopped = true;
       }
     })();
+  };
+
+  // If the process ends before its file is found then it might have failed to start,
+  // and the next chunk would fail the same way
+  let isFileCreated = false;
+  let hasEndedEarly = false;
+  recordingProc.on('end', () => {
+    if (isFileCreated) {
+      scheduleNextChunk();
+    } else {
+      hasEndedEarly = true;
+    }
   });
 
   recordingProperties.recordingProcess = recordingProc;
@@ -291,18 +303,27 @@ async function scheduleScreenRecord(
   }
 
   recordingProperties.records.push(pathOnDevice);
+  isFileCreated = true;
+  if (hasEndedEarly) {
+    scheduleNextChunk();
+  }
 }
 
 async function cancelScreenRecord(this: AndroidDriver, recordingProperties: ScreenRecordingProperties): Promise<void> {
-  // This also prevents the next chunk from being scheduled when the process ends
   recordingProperties.stopped = true;
+  const {recordingProcess} = recordingProperties;
   try {
     await terminateBackgroundScreenRecording(this.adb, true);
-    if (recordingProperties.recordingProcess?.isRunning) {
-      await recordingProperties.recordingProcess.stop('SIGINT', PROCESS_SHUTDOWN_TIMEOUT);
+  } catch (err) {
+    this.log.warn((err as Error).message);
+  }
+  // The local process must be stopped even if the one on the device cannot be
+  try {
+    if (recordingProcess?.isRunning) {
+      await recordingProcess.stop('SIGINT', PROCESS_SHUTDOWN_TIMEOUT);
     }
   } catch (err) {
-    this.log.warn(`Cannot clean up after the failed screen recording: ${(err as Error).message}`);
+    this.log.warn(`Unable to stop the failed screen recording process: ${(err as Error).message}`);
   }
 }
 
