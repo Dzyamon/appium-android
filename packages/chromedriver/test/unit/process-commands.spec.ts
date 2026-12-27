@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import {afterEach, beforeEach, describe, it, mock} from 'node:test';
 
 import * as appiumSupport from '@appium/support';
-import {system} from '@appium/support';
+import {net, system} from '@appium/support';
 import sinon from 'sinon';
 import * as teenProcess from 'teen_process';
 
 import {CHROMEDRIVER_STATES} from '../../lib/constants.js';
 
 let currentIsWindows: () => boolean = () => false;
+let currentPortStatus: (...args: any[]) => any = async () => 'closed';
 let currentExec: (...args: any[]) => any = async () => ({stdout: '', stderr: '', code: 0});
 
 // `default` is not a valid named export
@@ -17,6 +18,7 @@ mock.module('@appium/support', {
   namedExports: {
     ...supportExports,
     system: {...system, isWindows: () => currentIsWindows()},
+    net: {...net, checkPortStatus: (...args: any[]) => currentPortStatus(...args)},
   },
 });
 mock.module('teen_process', {
@@ -67,6 +69,7 @@ function makeAdb(defaultArgs: string[], forwards: string[]): any {
 describe('process commands', function () {
   afterEach(function () {
     currentIsWindows = () => false;
+    currentPortStatus = async () => 'closed';
     currentExec = async () => ({stdout: '', stderr: '', code: 0});
   });
 
@@ -176,15 +179,38 @@ describe('process commands', function () {
       sinon.assert.calledOnceWithExactly(execStub, 'pkill', ['-15', '-f', `${CHROMEDRIVER}.*--port=${PORT}`]);
     });
 
-    it('should kill old drivers listening on the same port with wmic on Windows', async function () {
+    it('should kill old drivers listening on the same port with PowerShell on Windows', async function () {
       currentIsWindows = () => true;
+      const portStatusStub = sinon.stub().resolves('open');
+      currentPortStatus = portStatusStub;
       await killAll.call(makeContext());
-      sinon.assert.calledOnceWithExactly(execStub, 'wmic', [
-        'process',
-        'where',
-        `commandline like '%chromedriver.exe%--port=${PORT}%'`,
-        'delete',
+      sinon.assert.calledOnceWithExactly(portStatusStub, PORT);
+      sinon.assert.calledOnceWithExactly(execStub, 'powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        // autodownloaded drivers are named like chromedriver-win64_v120.0.6099.109.exe
+        `Get-CimInstance Win32_Process -Filter "Name LIKE 'chromedriver%.exe' AND CommandLine LIKE '%--port=${PORT}%'" | ` +
+          'Invoke-CimMethod -MethodName Terminate',
       ]);
+    });
+
+    it('should not look for old drivers on Windows if the port is free', async function () {
+      currentIsWindows = () => true;
+      currentPortStatus = async () => 'closed';
+      const adb = makeAdb(['-P', '5037'], ['emulator-5554 tcp:9222 localabstract:webview_devtools_remote_4321']);
+      await killAll.call(makeContext({adb}));
+      sinon.assert.notCalled(execStub);
+      sinon.assert.calledOnceWithExactly(adb.removePortForward, '9222');
+    });
+
+    it('should warn if old drivers cannot be cleaned up on Windows', async function () {
+      currentIsWindows = () => true;
+      currentPortStatus = async () => 'open';
+      execStub.rejects(new Error("Command 'powershell' not found. Is it installed?"));
+      const context = makeContext();
+      await killAll.call(context);
+      sinon.assert.calledOnceWithMatch(context.log.warn, /'powershell' not found/);
     });
 
     it('should still clean the forwarded ports if no old driver was found', async function () {
