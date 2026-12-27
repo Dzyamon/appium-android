@@ -205,6 +205,19 @@ describe('Lock', function () {
       sinon.assert.calledOnce(dismissKeyguard);
       sinon.assert.calledOnceWithExactly(verifyUnlock, 9000);
     });
+    it('should not depend on the case of the given strategy', async function (t) {
+      await mobileUnlock(t, {unlockKey: '1111', unlockType: 'pin'}, undefined, undefined, 'UiAutomator');
+      sinon.assert.calledOnce(pinUnlock);
+      sinon.assert.notCalled(fastUnlock);
+    });
+    it('should reject an unknown strategy', async function (t) {
+      await assert.rejects(
+        mobileUnlock(t, {unlockKey: '1111', unlockType: 'pin'}, undefined, undefined, 'locksetting'),
+        /'locksetting'.*locksettings, uiautomator/,
+      );
+      sinon.assert.notCalled(pinUnlock);
+      sinon.assert.notCalled(fastUnlock);
+    });
     it('should prefer the arguments over the capabilities', async function (t) {
       await mobileUnlock(
         t,

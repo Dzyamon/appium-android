@@ -1,3 +1,4 @@
+import {errors} from 'appium/driver.js';
 import {sleep} from 'asyncbox';
 
 import type {AndroidDriverConstraints} from '../../constraints.js';
@@ -16,6 +17,8 @@ import {
   PATTERN_UNLOCK,
   patternUnlock,
   fingerprintUnlock,
+  LOCKSETTINGS_STRATEGY,
+  UNLOCK_STRATEGIES,
   toCredentialType,
   verifyUnlock,
 } from './helpers.js';
@@ -74,6 +77,7 @@ export async function unlock(this: AndroidDriver): Promise<void> {
  * @param strategy - Setting it to 'uiautomator' will enforce the driver to avoid using special
  *                  ADB shortcuts in order to speed up the unlock procedure. 'locksettings' by default.
  * @param timeoutMs - The maximum time in milliseconds to wait until the screen gets unlocked. 2000ms by default.
+ * @throws {errors.InvalidArgumentError} If the strategy is not known.
  */
 export async function mobileUnlock(
   this: AndroidDriver,
@@ -82,6 +86,11 @@ export async function mobileUnlock(
   strategy?: string,
   timeoutMs?: number,
 ): Promise<void> {
+  if (strategy != null && !UNLOCK_STRATEGIES.includes(String(strategy).toLowerCase())) {
+    throw new errors.InvalidArgumentError(
+      `Unknown unlock strategy '${strategy}'. Supported values: ${UNLOCK_STRATEGIES.join(', ')}`,
+    );
+  }
   await unlockWithOptions.bind(this)({
     ...this.opts,
     unlockKey: key || this.opts.unlockKey,
@@ -131,7 +140,7 @@ export async function unlockWithOptions(this: AndroidDriver, caps: AndroidDriver
   if (
     unlockKey &&
     unlockType !== FINGERPRINT_UNLOCK &&
-    (unlockStrategy == null || String(unlockStrategy)?.toLowerCase() === 'locksettings') &&
+    (unlockStrategy == null || String(unlockStrategy)?.toLowerCase() === LOCKSETTINGS_STRATEGY) &&
     (await this.adb.isLockManagementSupported())
   ) {
     await fastUnlock.bind(this)({
