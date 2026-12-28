@@ -1,0 +1,35 @@
+# Temporary: checks if 'dumpsys activity cao' may deadlock the system server
+name: Activity dump deadlock check
+on: push
+permissions:
+  contents: read
+jobs:
+  check:
+    name: api ${{ matrix.api }}, ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 33, 34, 36]
+        mode: [cao, control]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash run.sh ${{ matrix.mode }} ${{ matrix.api }} 300
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-api${{ matrix.api }}-${{ matrix.mode }}
+          path: '*.log'
