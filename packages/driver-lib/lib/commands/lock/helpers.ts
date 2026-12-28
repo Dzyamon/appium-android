@@ -3,6 +3,7 @@ import type {Position, StringRecord} from '@appium/types';
 import type {ADB} from 'appium-adb';
 import {sleep, waitForCondition} from 'asyncbox';
 
+import {ANDROID_DRIVER_CONSTRAINTS} from '../../constraints.js';
 import type {AndroidDriver, AndroidDriverCaps} from '../../driver.js';
 import type {UnlockType, FastUnlockOptions} from '../types.js';
 
@@ -13,7 +14,7 @@ export const PATTERN_UNLOCK = 'pattern';
 export const FINGERPRINT_UNLOCK = 'fingerprint';
 const UNLOCK_TYPES = [PIN_UNLOCK, PIN_UNLOCK_KEY_EVENT, PASSWORD_UNLOCK, PATTERN_UNLOCK, FINGERPRINT_UNLOCK] as const;
 export const LOCKSETTINGS_STRATEGY = 'locksettings';
-export const UNLOCK_STRATEGIES: readonly string[] = [LOCKSETTINGS_STRATEGY, 'uiautomator'];
+export const UNLOCK_STRATEGIES: readonly string[] = ANDROID_DRIVER_CONSTRAINTS.unlockStrategy.inclusionCaseInsensitive;
 export const KEYCODE_NUMPAD_ENTER = 66;
 export const UNLOCK_WAIT_TIME = 100;
 export const INPUT_KEYS_WAIT_TIME = 100;

@@ -69,7 +69,8 @@ export async function unlock(this: AndroidDriver): Promise<void> {
 
 /**
  * Unlocks the device with the specified options.
- * An option that is not provided is taken from the corresponding session capability.
+ * An option that is not provided or is empty is taken from the corresponding session capability.
+ * The key is only taken from there if the unlock type is the same as in the capabilities.
  *
  * @param key - The unlock key. The value of this key depends on the actual unlock type and
  *              could be a pin/password/pattern value or a biometric finger id.
@@ -86,16 +87,18 @@ export async function mobileUnlock(
   strategy?: string,
   timeoutMs?: number,
 ): Promise<void> {
-  if (strategy != null && !UNLOCK_STRATEGIES.includes(String(strategy).toLowerCase())) {
+  if (strategy && !UNLOCK_STRATEGIES.includes(String(strategy).toLowerCase())) {
     throw new errors.InvalidArgumentError(
       `Unknown unlock strategy '${strategy}'. Supported values: ${UNLOCK_STRATEGIES.join(', ')}`,
     );
   }
+  // A key of another type may still pass the validation, and then `locksettings` would change the lock type of the device
+  const defaultKey = !type || type === this.opts.unlockType ? this.opts.unlockKey : undefined;
   await unlockWithOptions.bind(this)({
     ...this.opts,
-    unlockKey: key || this.opts.unlockKey,
+    unlockKey: key || defaultKey,
     unlockType: type || this.opts.unlockType,
-    unlockStrategy: strategy ?? this.opts.unlockStrategy,
+    unlockStrategy: strategy || this.opts.unlockStrategy,
     unlockSuccessTimeout: timeoutMs ?? this.opts.unlockSuccessTimeout,
   } as AndroidDriverCaps);
 }

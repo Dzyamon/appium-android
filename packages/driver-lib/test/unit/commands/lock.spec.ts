@@ -17,6 +17,7 @@ import {
   getPatternActions,
 } from '../../../lib/commands/lock/helpers.js';
 import * as lockHelpers from '../../../lib/commands/lock/helpers.js';
+import type {UnlockType} from '../../../lib/commands/types.js';
 import {AndroidDriver} from '../../../lib/driver.js';
 import type {AndroidDriverCaps} from '../../../lib/driver.js';
 
@@ -216,6 +217,31 @@ describe('Lock', function () {
         /'locksetting'.*locksettings, uiautomator/,
       );
       sinon.assert.notCalled(pinUnlock);
+      sinon.assert.notCalled(fastUnlock);
+    });
+    it('should use the key of the capabilities if the given type is the same', async function (t) {
+      await mobileUnlock(t, {unlockKey: '1478', unlockType: 'pattern'}, undefined, 'pattern');
+      sinon.assert.calledOnceWithExactly(fastUnlock, {credential: '1478', credentialType: 'pattern'});
+    });
+    it('should not use the key of the capabilities for another type', async function (t) {
+      // '1478' is a valid key for both types
+      await assert.rejects(
+        mobileUnlock(t, {unlockKey: '1478', unlockType: 'pattern'}, undefined, 'pin'),
+        /must only consist of digits/,
+      );
+      sinon.assert.notCalled(pinUnlock);
+      sinon.assert.notCalled(fastUnlock);
+    });
+    it('should use the capabilities if the arguments are empty strings', async function (t) {
+      await mobileUnlock(
+        t,
+        {unlockKey: '1111', unlockType: 'pin', unlockStrategy: 'uiautomator'},
+        '',
+        '' as UnlockType,
+        '',
+      );
+      sinon.assert.calledOnce(pinUnlock);
+      assert.equal(pinUnlock.firstCall.args[0].unlockKey, '1111');
       sinon.assert.notCalled(fastUnlock);
     });
     it('should prefer the arguments over the capabilities', async function (t) {
