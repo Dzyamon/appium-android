@@ -851,7 +851,8 @@ async function collectWebviewsDetails(
   const detailCollectors: Promise<void>[] = [];
   for (const item of webviewsMapping) {
     // A frozen process keeps its devtools socket open but never answers on it.
-    // Do not use 'dumpsys activity cao' to find such processes: it may deadlock the system server on Android 16+
+    // Do not use 'dumpsys activity cao' to find such processes: it may deadlock the system server on Android 16+,
+    // see https://issuetracker.google.com/issues/601525604
     if (stalledProcs.has(item.proc)) {
       this.log.debug(`CDP data for '${item.webview}' cannot be collected since its socket has unaccepted connections`);
       continue;
