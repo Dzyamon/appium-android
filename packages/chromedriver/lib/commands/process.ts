@@ -6,6 +6,7 @@ import {CHROMEDRIVER_STATES} from '../constants.js';
 import type {ChromedriverCommandContext} from './types.js';
 
 const VERSION_PATTERN = /([\d.]+)/;
+const WINDOWS_CLEANUP_TIMEOUT_MS = 20000;
 
 /**
  * Builds command-line arguments for the Chromedriver subprocess.
@@ -120,10 +121,20 @@ async function killOldWindowsDrivers(this: ChromedriverCommandContext): Promise<
       this.log.debug(`No old chromedrivers use the port ${this.proxyPort}`);
       return;
     }
-    const filter = `Name LIKE 'chromedriver%.exe' AND CommandLine LIKE '%--port=${this.proxyPort}%'`;
+    // There are always more arguments after the port, see buildChromedriverArgs
+    const filter = `Name LIKE '%chromedriver%.exe' AND CommandLine LIKE '%--port=${this.proxyPort} %'`;
     const script = `Get-CimInstance Win32_Process -Filter "${filter}" | Invoke-CimMethod -MethodName Terminate`;
     this.log.debug(`The port ${this.proxyPort} is in use. Killing any old chromedrivers, running: ${script}`);
-    await exec('powershell', ['-NoProfile', '-NonInteractive', '-Command', script]);
+    const {stdout} = await exec('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      timeout: WINDOWS_CLEANUP_TIMEOUT_MS,
+    });
+    const result = stdout.trim();
+    if (result) {
+      // A refused termination is only visible in ReturnValue, 0 means success
+      this.log.debug(`Old chromedrivers cleanup result:\n${result}`);
+    } else {
+      this.log.info(`No old chromedrivers were found, although the port ${this.proxyPort} is in use`);
+    }
   } catch (e) {
     const err = e as ExecError;
     this.log.warn(`Cannot clean up old chromedrivers. Original error: ${err.stderr || err.message}`);

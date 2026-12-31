@@ -183,16 +183,39 @@ describe('process commands', function () {
       currentIsWindows = () => true;
       const portStatusStub = sinon.stub().resolves('open');
       currentPortStatus = portStatusStub;
-      await killAll.call(makeContext());
+      execStub.resolves({
+        stdout: '\r\nReturnValue PSComputerName\r\n----------- --------------\r\n          2\r\n',
+        stderr: '',
+        code: 0,
+      });
+      const context = makeContext();
+      await killAll.call(context);
       sinon.assert.calledOnceWithExactly(portStatusStub, PORT);
-      sinon.assert.calledOnceWithExactly(execStub, 'powershell', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        // autodownloaded drivers are named like chromedriver-win64_v120.0.6099.109.exe
-        `Get-CimInstance Win32_Process -Filter "Name LIKE 'chromedriver%.exe' AND CommandLine LIKE '%--port=${PORT}%'" | ` +
-          'Invoke-CimMethod -MethodName Terminate',
-      ]);
+      sinon.assert.calledOnceWithExactly(
+        execStub,
+        'powershell',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          // autodownloaded drivers are named like chromedriver-win64_v120.0.6099.109.exe,
+          // and the space keeps drivers on longer port numbers, like 95150, alive
+          `Get-CimInstance Win32_Process -Filter "Name LIKE '%chromedriver%.exe' AND CommandLine LIKE '%--port=${PORT} %'" | ` +
+            'Invoke-CimMethod -MethodName Terminate',
+        ],
+        {timeout: 20000},
+      );
+      // Terminate reports a refusal only in its return value
+      sinon.assert.calledWithMatch(context.log.debug, /ReturnValue[^]+2$/);
+    });
+
+    it('should log if the port is used by another program on Windows', async function () {
+      currentIsWindows = () => true;
+      currentPortStatus = async () => 'open';
+      const context = makeContext();
+      await killAll.call(context);
+      sinon.assert.calledOnceWithMatch(context.log.info, /No old chromedrivers/);
+      sinon.assert.notCalled(context.log.warn);
     });
 
     it('should not look for old drivers on Windows if the port is free', async function () {
